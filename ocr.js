@@ -142,7 +142,7 @@
       if (value === null || value > 5) return;
       const head = t.slice(0, m.index);
       const cell = over && !under ? 'C24' : !under ? null : /1\s*[0Oo]\s*[0Oo]|백/.test(head) ? 'C26' : 'C25';
-      cand.push({ i, cell, value, text: t.trim(), conf: r.conf });
+      cand.push({ i, cell, value, text: t.trim(), conf: r.conf, raw: m[1] });
     });
     const out = {};
     // 세 줄이 연달아 있으면 순서대로(초과 → 이하 → 100% 이하)
@@ -160,6 +160,8 @@
   // 행 목록 → 항목별 인식값
   // 공격력 줄 이름에 남은 '물리'/'마법'(커서에 일부 가려져도 이 두 글자는 보통 남음)
   const atkKind = (s) => { const t = norm(s || ''); return /마법/.test(t) ? '마법' : /물리/.test(t) ? '물리' : null; };
+  // % 칸이 가질 수 있는 최댓값(넘으면 잘못 읽은 값)
+  const MAXV = { C14: 1, C15: 1, C17: 1, C19: 1, C20: 1, C24: 2, C25: 2, C26: 2, C31: 1, C32: 1, C34: 1 };
   function parseRows(rows) {
     const found = {}, atk = [], guess = [];
     const put = (cell, value, info) => {
@@ -183,8 +185,20 @@
           if (pending.length > 40) pending = pending.slice(-40);
         }
       }
+      // 이름과 값 사이 잡티가 숫자로 읽힌 경우("…재사용 시간 감소 4 34.00%"): % 칸인데 이름 바로 뒤 숫자가 %도 소수점도 없는
+      // 한두 자리 수이고, 바로 뒤에 이름 없이 'xx.xx%' 값이 붙어 있으면 그 둘을 한 값으로 봄.
+      // 앞자리가 떨어져 읽힌 것("8 4.80%" → 84.80%)일 수도 있어서, 이어 붙인 값이 말이 되면(정수부 세 자리 이하, 칸 최댓값 이하) 이어 붙이고 아니면 뒤 값만 씀
+      for (let i = 0; i + 1 < items.length; i++) {
+        const a = items[i], b = items[i + 1];
+        if (!a.mf || !a.mf.field.cell || a.mf.field.kind !== 'pct' || a.p.pct || !/^\d{1,2}$/.test(a.p.raw)) continue;
+        if (b.mf || !b.p.pct || !/^\d{1,3}[.,]\d{2}$/.test(b.p.raw) || /[가-힣A-Za-z]/.test(b.p.label)) continue;
+        const joined = a.p.raw + b.p.raw, jv = toValue(joined, true, 'pct'), mx = MAXV[a.mf.field.cell];
+        const useJoin = /^\d{1,3}[.,]/.test(joined) && jv !== null && (mx == null || jv <= mx);
+        a.p = Object.assign({}, b.p, { raw: useJoin ? joined : b.p.raw });
+        a.fixed = true; b.bad = true;
+      }
       const cellOf = (it) => it.mf ? it.mf.field.cell : null;
-      const baseScore = (it) => { const f = it.mf.field; let sc = it.mf.score * (0.5 + conf / 200); if (f.kind === 'pct' && !it.p.pct) sc *= 0.85; return sc; };
+      const baseScore = (it) => { const f = it.mf.field; let sc = it.mf.score * (0.5 + conf / 200); if (f.kind === 'pct' && !it.p.pct) sc *= 0.85; if (it.fixed) sc *= 0.9; return sc; };
       const take = (it, cell, sc, how) => { it.as = cell; it.sc = sc; it.how = how; };
       for (const it of items) if (it.mf && it.mf.field.cell && !it.bad) take(it, it.mf.field.cell, baseScore(it));
       // 1) 같은 줄에 같은 항목이 두 번(커서가 '초'를 가린 '초적응력' → '적응력'): 짝 칸으로
@@ -218,7 +232,7 @@
         if (!it.as) continue;
         const f = FIELD_OF[it.as];
         const v = toValue(it.p.raw, it.p.pct, f.kind);
-        put(it.as, v, { score: it.sc, text: row.text.trim(), conf, label: f.names[0] || f.cell, guessed: !!it.how, kind: it.as === 'C11' ? atkKind(it.label) : undefined });
+        put(it.as, v, { score: it.sc, text: row.text.trim(), conf, label: f.names[0] || f.cell, guessed: !!it.how, kind: it.as === 'C11' ? atkKind(it.label) : undefined, raw: it.p.raw });
         if (it.p.rangeMax && it.as === 'C11') put('C12', toValue(it.p.rangeMax, false, 'int'), { score: it.sc, text: row.text.trim(), conf, label: '극대화 범위 최댓값' });
       }
     }
@@ -228,7 +242,7 @@
       const v = g.value != null ? g.value : toValue(g.it.p.raw, g.it.p.pct, f.kind);
       if (v === null) continue;
       if (g.cell === 'C11') { atk.push({ cell: 'C11', value: v, score: g.score, text: g.row.text.trim(), conf: g.row.conf, label: f.names[0], guessed: true, kind: atkKind(g.it.label) }); continue; }
-      found[g.cell] = { cell: g.cell, value: v, score: g.score, text: g.row.text.trim(), conf: g.row.conf, label: f.names[0] || f.cell, guessed: true };
+      found[g.cell] = { cell: g.cell, value: v, score: g.score, text: g.row.text.trim(), conf: g.row.conf, label: f.names[0] || f.cell, guessed: true, raw: g.it.p.raw };
     }
     // 체력 조건 세 줄은 따로 한 번 더 확인: 못 찾은 칸은 채우고, 세 줄을 순서로 확실히 찾았으면 그 값을 씀
     const hp = parseHpRows(rows);
@@ -237,7 +251,7 @@
       const cur = found[cell];
       if (cur && !h.strong) continue;
       if (cur && cur.value === h.value) continue;
-      found[cell] = { cell, value: h.value, score: cur ? Math.max(cur.score, 0.9) : 0.9, text: h.text, conf: h.conf, label: FIELD_OF[cell].names[0], guessed: !h.strong };
+      found[cell] = { cell, value: h.value, score: cur ? Math.max(cur.score, 0.9) : 0.9, text: h.text, conf: h.conf, label: FIELD_OF[cell].names[0], guessed: !h.strong, raw: h.raw };
     }
     // 물리·마법 공격력이 둘 다 보이면(둘 다 즐겨찾기) 높은 쪽이 주 공격력
     if (atk.length) {
@@ -251,12 +265,11 @@
         const lab = norm(p.label);
         if (!/크리티컬$/.test(lab) || /데미지|대미지/.test(lab) || !p.pct) continue;
         const v = toValue(p.raw, true, 'pct');
-        if (v !== null && v > 0 && v <= 1) { found.C17 = { cell: 'C17', value: v, score: 0.8, text: row.text.trim(), conf: row.conf, label: '크리티컬 확률', guessed: true }; break; }
+        if (v !== null && v > 0 && v <= 1) { found.C17 = { cell: 'C17', value: v, score: 0.8, text: row.text.trim(), conf: row.conf, label: '크리티컬 확률', guessed: true, raw: p.raw }; break; }
       }
       if (found.C17) break;
     }
     // 범위를 크게 벗어난 % 값은 버림(소수점을 놓쳐 100배가 된 값 등) — 다른 칸에서 다시 채우도록
-    const MAXV = { C14: 1, C15: 1, C17: 1, C19: 1, C20: 1, C24: 2, C25: 2, C26: 2, C31: 1, C32: 1, C34: 1 };
     for (const [c, mx] of Object.entries(MAXV)) if (found[c] && found[c].value > mx) delete found[c];
     // 관리자 확인용: 공격력 후보(물리/마법) 목록. 계산기 쪽은 안 씀
     Object.defineProperty(found, 'atk', { value: atk.map(a => ({ value: a.value, score: a.score, kind: a.kind || null })), enumerable: false, configurable: true });
@@ -463,23 +476,31 @@
     gaps.sort((a, b) => a - b);
     const pitch = gaps.length >= 3 ? gaps[gaps.length >> 1] / pre._scale : null;
     let atkAll = found.atk || [];
+    const atkOf = () => atkAll.map(a => a.value).concat(found.C11 ? [found.C11.value] : []).filter(v => v > 0);
+    let rng = findRangeMax(rows, atkOf()) || findRangeMax(allRows, atkOf());
+    // 공격력 설명 창(범위)이 상세 스탯 창 위에 떠 있는데 전체 화면 읽기에서 글자가 깨진 경우: 창 위쪽을 넓혀 다시 읽으면 읽힘
+    const tipHint = !rng && allRows.some(r => /범[^\d]{0,8}위|베\s*이\s*스\s*가/.test(String(r.text)));
+    let upRng = null;
     // 창 위치를 짧게 잡아 위쪽(공격력·적응력) 또는 아래쪽(스킬 칸) 줄이 잘린 경우: 잘린 쪽만 넓혀 한 번 더 읽고 빈 칸만 채움
     // ('즐겨찾기만 보기'를 끈 전체 창은 줄이 많아 창이 길고, 공격력 설명 창이 창 윗부분을 덮기도 함)
     if (auto && used) {
       const ext = [];
-      if (!found.C11 || !found.C14) ext.push({ y: used.y - used.h * 0.35, h: used.h * 0.8 });
+      if (!found.C11 || !found.C14 || tipHint) ext.push({ y: used.y - used.h * 0.35, h: used.h * 0.8, up: true });
       if (['C29', 'C30', 'C31', 'C32', 'C33'].some(c => !found[c])) ext.push({ y: used.y + used.h * 0.5, h: used.h * 0.8 });
       for (const e of ext) {
         const y = Math.max(0, e.y), h = Math.min(src.height - y, e.h + Math.min(0, e.y));
         if (h < used.h * 0.2) continue;
         const r2 = await recognize(src, { x: used.x, y, w: used.w, h }, null, { noVerify: true });
         for (const [k, f] of Object.entries(r2.found)) if (!found[k] && k !== 'C12') found[k] = f;
+        if (e.up && r2.found.C12) upRng = { value: r2.found.C12.value, text: r2.found.C12.text };
         atkAll = atkAll.concat(r2.atk || []);
       }
     }
     Object.defineProperty(found, 'atk', { value: atkAll, enumerable: false, configurable: true });
-    const atkV = atkAll.map(a => a.value).concat(found.C11 ? [found.C11.value] : []).filter(v => v > 0);
-    const rng = findRangeMax(rows, atkV) || findRangeMax(allRows, atkV);
+    const atkV = atkOf();
+    if (!rng) rng = findRangeMax(rows, atkV) || findRangeMax(allRows, atkV);
+    // 위쪽을 다시 읽어 찾은 범위: 최댓값은 공격력의 1~3배쯤
+    if (!rng && upRng && (!atkV.length || atkV.some(k => upRng.value >= k * 0.95 && upRng.value <= k * 3))) rng = upRng;
     if (rng) found.C12 = { cell: 'C12', value: rng.value, score: 1, conf: 90, text: rng.text, label: '극대화 범위 최댓값' };
     else delete found.C12;
     // 글자가 작게 찍힌 사진(줄 간격 SMALL_PITCH px 미만, 게임 화면 1366 미만쯤): 숫자를 비슷한 숫자로 잘못 읽기 쉬움.
@@ -494,9 +515,35 @@
         const r3 = await recognize(src, a, null, { scale: pre._scale * 1.35, noVerify: true });
         for (const [k, f] of Object.entries(r3.found)) if (!again[k]) again[k] = f;
       }
-      for (const [k, f] of Object.entries(found)) {
-        const b = again[k];
-        if (b && Math.abs(b.value - f.value) > 1e-9 * Math.max(1, Math.abs(f.value))) { doubt.push(k); delete found[k]; }
+      const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+      const diffK = Object.keys(found).filter(k => again[k] && !same(again[k].value, found[k].value));
+      if (diffK.length) {
+        // 두 번 값이 다르면 배율을 한 번 더 바꿔 세 번째로 읽음. 두 값 중 하나가 형식이 깨졌거나 말이 안 되는 값(예: 79.809%, 범위보다 큰 공격력)이고
+        // 나머지 하나를 세 번째도 똑같이 읽었을 때만 그 값을 씀(점수를 낮춰 '확인 필요'로 보이게).
+        // 둘 다 멀쩡한데 다르면(3↔8 같은 헷갈림) 어느 쪽인지 알 수 없어서 지금처럼 비움
+        onProgress && onProgress({ tag: 'kor', status: '값이 달라서 한 번 더 확인하는 중', progress: 0 });
+        const third = {};
+        for (const a of areas) {
+          const r4 = await recognize(src, a, null, { scale: pre._scale * 1.7, noVerify: true });
+          for (const [k, f] of Object.entries(r4.found)) if (!third[k]) third[k] = f;
+        }
+        // 게임은 %를 소수 둘째 자리까지 보여 줌. 공격력은 범위 최댓값보다 클 수 없음
+        const sane = (k, f) => {
+          if (!f) return false;
+          const pct = FIELD_OF[k] && FIELD_OF[k].kind === 'pct';
+          if (pct && f.raw != null && !/^\d{1,3}[.,]\d{2}$/.test(String(f.raw).trim())) return false;
+          if (pct && Math.abs(f.value * 1e4 - Math.round(f.value * 1e4)) > 1e-6) return false;
+          if (MAXV[k] != null && f.value > MAXV[k]) return false;
+          if (k === 'C11' && found.C12 && f.value > found.C12.value) return false;
+          return true;
+        };
+        for (const k of diffK) {
+          const f = found[k], b = again[k], c = third[k];
+          const pick = sane(k, f) && !sane(k, b) && sane(k, c) && same(c.value, f.value) ? f
+            : sane(k, b) && !sane(k, f) && sane(k, c) && same(c.value, b.value) ? b : null;
+          if (pick) found[k] = Object.assign({}, pick, { score: Math.min(pick.score, 0.79), voted: true });
+          else { doubt.push(k); delete found[k]; }
+        }
       }
     }
     return { rows, allRows, found, atk: found.atk || [], text: r1.data.text, rect: used, auto, pitch, small, doubt };

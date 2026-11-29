@@ -460,7 +460,7 @@
       box.append(el('small', { class: 'miss', text: `글자가 작게 찍힌 사진이라 숫자를 잘못 읽었을 수 있어요. 같다고 나와도 사진에서 직접 확인해 주세요${res.doubt && res.doubt.length ? ` (두 번 읽어 값이 달라 뺀 칸 ${res.doubt.length}개)` : ''}` }));
     }
     if (pants.length) box.append(el('small', { class: 'miss', text: `강배·역강배 바지를 갈아입는 세팅(${eq ? '강배 역강배 수치 동일을 켬' : '두 수치 차이 12%p 이상'})이라 사진과 달라도 돼요: ${pants.join(' / ')}` }));
-    if (miss.length) box.append(el('small', { class: 'miss', text: `사진에서 못 읽은 항목: ${miss.join(', ')}` }));
+    if (miss.length) box.append(el('small', { class: 'miss', text: `사진에 없거나 못 읽은 항목: ${miss.join(', ')} (즐겨찾기만 보기로 숨긴 줄은 사진에 안 나와요)` }));
   }
   // ---------- 신청·갱신 창: 보내기 전에 사진과 계산기 값 대조 ----------
   // 넣은 사진을 관리자 확인과 같은 방식으로 읽어, 계산기 상세 스탯과 다른 칸을 보여 주고 사진 값으로 맞출 수 있게 함.
@@ -502,7 +502,7 @@
       }
       if (st.res.small) box.append(el('small', { class: 'miss', text: '사진 글자가 작아서 숫자를 잘못 읽었을 수 있어요. 사진과 직접 비교해 주세요' }));
       if (pants.length) box.append(el('small', { class: 'miss', text: '강배·역강배 바지를 갈아입는 세팅이라 체력 50% 초과·이하 피해는 사진과 달라도 돼요' }));
-      if (miss.length) box.append(el('small', { class: 'miss', text: `사진에서 못 읽은 항목: ${miss.join(', ')}` }));
+      if (miss.length) box.append(el('small', { class: 'miss', text: `사진에 없거나 못 읽은 항목: ${miss.join(', ')} (즐겨찾기만 보기로 숨긴 줄은 사진에 안 나와요)` }));
     };
     st.run = async (cv) => {
       if (!O || !O.recognize || !O.FIELDS) return;
