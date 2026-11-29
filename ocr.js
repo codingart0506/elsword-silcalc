@@ -507,6 +507,17 @@
     // 배율을 바꿔 같은 곳을 한 번 더 읽고, 두 번 값이 다른 칸은 비움(빨간 칸으로 직접 넣게). 매번 똑같이 틀리는 건 못 잡으므로 화면에서 '확인 필요'로도 표시
     const small = pitch !== null && pitch < SMALL_PITCH;
     const doubt = [];
+    const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+    // 게임은 %를 소수 둘째 자리까지 보여 줌. 공격력은 범위 최댓값보다 클 수 없음
+    const sane = (k, f) => {
+      if (!f) return false;
+      const pct = FIELD_OF[k] && FIELD_OF[k].kind === 'pct';
+      if (pct && f.raw != null && !/^\d{1,3}[.,]\d{2}$/.test(String(f.raw).trim())) return false;
+      if (pct && Math.abs(f.value * 1e4 - Math.round(f.value * 1e4)) > 1e-6) return false;
+      if (MAXV[k] != null && f.value > MAXV[k]) return false;
+      if (k === 'C11' && found.C12 && f.value > found.C12.value) return false;
+      return true;
+    };
     if (small && !opts.noVerify) {
       onProgress && onProgress({ tag: 'kor', status: '글자가 작아서 한 번 더 읽는 중', progress: 0 });
       const areas = [used || { x: 0, y: 0, w: src.width, h: src.height }];
@@ -515,7 +526,6 @@
         const r3 = await recognize(src, a, null, { scale: pre._scale * 1.35, noVerify: true });
         for (const [k, f] of Object.entries(r3.found)) if (!again[k]) again[k] = f;
       }
-      const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
       const diffK = Object.keys(found).filter(k => again[k] && !same(again[k].value, found[k].value));
       if (diffK.length) {
         // 두 번 값이 다르면 배율을 한 번 더 바꿔 세 번째로 읽음. 두 값 중 하나가 형식이 깨졌거나 말이 안 되는 값(예: 79.809%, 범위보다 큰 공격력)이고
@@ -527,22 +537,32 @@
           const r4 = await recognize(src, a, null, { scale: pre._scale * 1.7, noVerify: true });
           for (const [k, f] of Object.entries(r4.found)) if (!third[k]) third[k] = f;
         }
-        // 게임은 %를 소수 둘째 자리까지 보여 줌. 공격력은 범위 최댓값보다 클 수 없음
-        const sane = (k, f) => {
-          if (!f) return false;
-          const pct = FIELD_OF[k] && FIELD_OF[k].kind === 'pct';
-          if (pct && f.raw != null && !/^\d{1,3}[.,]\d{2}$/.test(String(f.raw).trim())) return false;
-          if (pct && Math.abs(f.value * 1e4 - Math.round(f.value * 1e4)) > 1e-6) return false;
-          if (MAXV[k] != null && f.value > MAXV[k]) return false;
-          if (k === 'C11' && found.C12 && f.value > found.C12.value) return false;
-          return true;
-        };
         for (const k of diffK) {
           const f = found[k], b = again[k], c = third[k];
           const pick = sane(k, f) && !sane(k, b) && sane(k, c) && same(c.value, f.value) ? f
             : sane(k, b) && !sane(k, f) && sane(k, c) && same(c.value, b.value) ? b : null;
           if (pick) found[k] = Object.assign({}, pick, { score: Math.min(pick.score, 0.79), voted: true });
           else { doubt.push(k); delete found[k]; }
+        }
+      }
+    }
+    // 글자가 보통 크기인 사진: 흐리게 읽힌 칸(점수 0.8 미만)이 있으면 배율 1.35배로 한 번 더 읽고, 값이 다르면 1.7배로 세 번째 읽어
+    // 셋 중 두 번 같은(형식이 멀쩡한) 값을 씀(점수는 낮춰 '확인 필요'로). 앞자리 '1'이 빠지는 실수(117.02% → 17.02%)를 잡음.
+    // 맞는 값이 안 나오면 처음 값 그대로
+    if (!small && !opts.noVerify && used) {
+      const lowK = Object.keys(found).filter(k => k !== 'C12' && k !== 'C35' && found[k] && found[k].score < 0.8);
+      if (lowK.length) {
+        onProgress && onProgress({ tag: 'kor', status: '흐린 칸을 한 번 더 읽는 중', progress: 0 });
+        const readAt = async (m) => (await recognize(src, used, null, { scale: pre._scale * m, noVerify: true })).found;
+        const again = await readAt(1.35);
+        const diffK = lowK.filter(k => again[k] && !same(again[k].value, found[k].value));
+        if (diffK.length) {
+          const third = await readAt(1.7);
+          for (const k of diffK) {
+            const cands = [found[k], again[k], third[k]].filter(f => sane(k, f));
+            const pick = cands.find(a => cands.filter(b => same(a.value, b.value)).length >= 2);
+            if (pick && !same(pick.value, found[k].value)) found[k] = Object.assign({}, pick, { score: Math.min(pick.score, 0.79), voted: true });
+          }
         }
       }
     }
