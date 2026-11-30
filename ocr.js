@@ -308,6 +308,12 @@
     return ix * iy / areaB;
   }
   const HANGUL = /[\uAC00-\uD7A3\u3131-\u318E]/;
+  // long에서 바로 옆과 같은 숫자 하나를 빼면 short가 되는지(같은 숫자가 둘 붙은 곳을 하나로 읽음)
+  function dupDrop(long, short) {
+    if (long.length !== short.length + 1) return false;
+    for (let i = 1; i < long.length; i++) if (long[i] === long[i - 1] && long.slice(0, i) + long.slice(i + 1) === short) return true;
+    return false;
+  }
   function mergeDigitPass(w1, w2) {
     const digits = w2.filter(b => /\d/.test(b.text));
     const used = new Set(), out = [];
@@ -324,6 +330,8 @@
           // 1차가 숫자만 또렷하게(확신 80 이상) 읽었는데 숫자 전용 인식은 확신이 낮게(60 미만) 다른 숫자를 내면 1차를 믿음
           // (예: '111.80%'를 숫자 전용 인식이 '1' 하나를 빠뜨려 '11.80%'(확신 11)로 읽음)
           if (/^[\d.,]+%?$/.test(a.text) && d1 !== d2 && a.confidence >= 80 && Math.min(...ov.map(b => b.confidence)) < 60) { out.push(a); continue; }
+          // 숫자 전용 인식이 같은 숫자가 둘 붙은 곳('11', '77')을 하나로 읽은 경우(157711 → 15771): 1차가 숫자만 또렷하게 읽었으면 1차를 믿음
+          if (/^[\d.,]+%?$/.test(a.text) && a.confidence >= 70 && dupDrop(d1, d2)) { out.push(a); continue; }
           out.push(Object.assign({}, a, { text: t2, confidence: Math.min(...ov.map(b => b.confidence)) }));
           continue;
         }
@@ -503,6 +511,18 @@
     if (!rng && upRng && (!atkV.length || atkV.some(k => upRng.value >= k * 0.95 && upRng.value <= k * 3))) rng = upRng;
     if (rng) found.C12 = { cell: 'C12', value: rng.value, score: 1, conf: 90, text: rng.text, label: '극대화 범위 최댓값' };
     else delete found.C12;
+    // 범위 창에 적힌 쪽(물리/마법) 공격력이 범위와 안 맞으면(자리 하나를 빠뜨리거나 더 읽어 10배쯤 차이) '확인 필요'로 낮춤.
+    // 공격력 칸은 범위 창 쪽 공격력을 씀(높은 쪽을 고르는데, 주 공격력을 잘못 읽어 낮게 나오면 반대 공격력이 들어가서)
+    if (rng) {
+      const rk = /마\s*법/.test(rng.text) ? '마법' : /물\s*리/.test(rng.text) ? '물리' : null;
+      const fit = (v) => rng.value >= v * 0.95 && rng.value <= v * 3;
+      if (rk) {
+        for (const a of atkAll) if (a.kind === rk && !fit(a.value)) a.score = Math.min(a.score, 0.5);
+        const mine = atkAll.filter(a => a.kind === rk && fit(a.value)).sort((a, b) => b.score - a.score)[0];
+        if (mine && found.C11 && found.C11.kind !== rk) found.C11 = Object.assign({}, found.C11, { value: mine.value, score: Math.min(found.C11.score, mine.score), kind: rk });
+        else if (found.C11 && found.C11.kind === rk && !fit(found.C11.value)) found.C11 = Object.assign({}, found.C11, { score: Math.min(found.C11.score, 0.5) });
+      }
+    }
     // 글자가 작게 찍힌 사진(줄 간격 SMALL_PITCH px 미만, 게임 화면 1366 미만쯤): 숫자를 비슷한 숫자로 잘못 읽기 쉬움.
     // 배율을 바꿔 같은 곳을 한 번 더 읽고, 두 번 값이 다른 칸은 비움(빨간 칸으로 직접 넣게). 매번 똑같이 틀리는 건 못 잡으므로 화면에서 '확인 필요'로도 표시
     const small = pitch !== null && pitch < SMALL_PITCH;
