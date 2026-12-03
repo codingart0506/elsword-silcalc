@@ -1765,45 +1765,70 @@
       const go = (lo) => OPT.run((x) => cpWith({ C17: x.crit, C19: x.max, C21: x.boss }), cur,
         { base: cfg.base, minCrit: (cfg.min ?? 25) / 100, lo, tick: () => new Promise(res => setTimeout(res, 0)), alive: () => my === optSeq });
       r = await go();
-      // 하의 스위칭: 실투력은 두 구간(체력 50% 초과 = 지금 바지, 이하 = 갈아입는 바지)을 섞은 값이라, 이하 구간 바지에 크리·극대가 더 붙어 있으면
-      // 초과 구간의 만크·만극을 포기하는 배분이 나올 수 있음. 보통 강배 바지(초과 구간) 기준으로 만크·만극을 맞추니 그걸 지키고 다시 나눔
+      // 하의 스위칭: 실투력은 두 구간(체력 50% 초과 = 지금 바지, 이하 = 갈아입는 바지)을 섞은 값. 바지마다 크리·극대가 달라서
+      // 어느 구간에 만크·만극을 맞추느냐로 배분이 달라짐 → 강배 바지 기준 / 역강 바지 기준 / 토탈 최적(제한 없이) 셋을 나란히 보여 줌
       if (r && isFinite(r.cpOpt) && swOn() && my === optSeq) {
-        const nc = capNeed('C17', 'crit'), nm = capNeed('C19', 'max'), lo = { crit: nc || 0, max: nm || 0 };
-        const p = capEval({ C17: r.opt.crit, C19: r.opt.max, C21: r.opt.boss }), lost = [];
-        if (lo.crit && r.opt.crit < lo.crit - 5e-5) lost.push(['만크', '크리', p.crit]);
-        if (lo.max && r.opt.max < lo.max - 5e-5) lost.push(['만극', '극대', p.max]);
-        if (lost.length) { const rc = await go(lo); if (rc) sw = { free: r, rc, lost }; }
+        const ph = (o) => ({ hi: capEval(o), lo: capEval(o, true) });
+        const at = (x) => ({ C17: x.opt.crit, C19: x.opt.max, C21: x.opt.boss });
+        const mk = async (k, t, low) => {
+          const need = { crit: capNeed('C17', 'crit', low), max: capNeed('C19', 'max', low) }, lo = { crit: need.crit || 0, max: need.max || 0 };
+          const miss = (lo.crit && r.opt.crit < lo.crit - 5e-5) || (lo.max && r.opt.max < lo.max - 5e-5);
+          const x = miss ? await go(lo) : r;
+          return { k, t, r: x, need, p: x && !x.infeasible && isFinite(x.cpOpt) ? ph(at(x)) : null };
+        };
+        const opts = [await mk('hi', '강배 기준 만크·만극', false), await mk('lo', '역강 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)) }];
+        if (opts.every(o => o.r)) sw = { opts, now: ph({}) };
       }
     } catch (e) { console.error(e); }
     if (my !== optSeq) return; // 그사이 값이 바뀜: 새 계산이 그림
-    if (sw && !sw.rc.infeasible && isFinite(sw.rc.cpOpt)) r = sw.rc;
     if (!r || !isFinite(r.cpOpt) || !isFinite(r.gain)) { card.hidden = true; return; }
     card.hidden = false;
+    optLast = { r, sw };
+    drawOpt();
+  }
+  let optLast = null;
+  function drawOpt() {
+    if (!optLast) return;
+    const { sw } = optLast, cfg = optCfg();
+    const ok = (o) => o.r && !o.r.infeasible && isFinite(o.r.cpOpt);
+    // 하의 스위칭이면 고른 기준(기본: 강배 기준)의 결과를 표에 보여 줌. 셋이 다 같으면 고르는 칸 없이
+    const same = sw && sw.opts.every(o => ok(o) && Math.abs(o.r.cpOpt - sw.opts[2].r.cpOpt) < 0.5);
+    let pick = sw ? (sw.opts.find(o => o.k === cfg.sw && ok(o)) || sw.opts.find(ok)) : null;
+    const r = pick ? pick.r : optLast.r;
     const body = $('#optBody'); body.textContent = '';
     for (const [t, k] of [['크리티컬 확률', 'crit'], ['극대화', 'max'], ['보스 데미지', 'boss']]) {
       const d = optDelta(r.change[k]);
       body.append(el('tr', null, el('th', { scope: 'row', text: t }), el('td', { text: fmtPct(r.cur[k]) }),
         el('td', { class: 'opt-best', text: fmtPct(r.opt[k]) }), el('td', { class: d.c, text: d.t })));
     }
-    const gain = $('#optGain'); gain.className = 'opt-gain'; gain.textContent = '';
-    // 하의 스위칭 안내: 강배 바지 기준 만크·만극을 지켰는지, 안 지키면 얼마나 더 오르는지
-    const swNote = () => {
-      if (!sw) return;
-      const jo = (w, a, b) => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? a : b); }; // 받침 따라 조사
-      const names = sw.lost.map(x => x[0]).join('·'), probs = sw.lost.map(x => `${x[1]} 확률 ${fmtPct(Math.max(0, Math.min(1, x[2])))}`).join(', ');
-      const fg = (sw.free.gain * 100).toFixed(2);
-      gain.append(el('small', { class: 'opt-sw', text: sw.rc.infeasible
-        ? `하의 스위칭: 위 배분은 체력 50% 초과 구간(지금 바지)이 ${jo(names, '이', '가')} 아니에요(${probs}). 보뎀을 60%까지 빼도 지금 바지 기준 ${jo(names, '을', '를')} 채울 수 없어요`
-        : `하의 스위칭: 체력 50% 초과 구간(지금 바지) 기준 ${jo(names, '은', '는')} 지키고 나눴어요. ${jo(names, '을', '를')} 포기하면 +${fg}%까지 오르지만 그 구간 ${probs}가 돼요` }));
-    };
-    if (r.gain < 0.00005 && r.gain > -0.00005) { gain.textContent = '지금 배분이 이미 최적이에요'; swNote(); return; }
-    if (r.gain < 0) {
-      gain.append('지금 바지 기준 만크·만극에 맞추면 실투력 ', el('b', { class: 'down', text: '−' + (-r.gain * 100).toFixed(2) + '%' }), el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt));
-      swNote(); return;
+    // 구간별 크리·극대 상태: 만이면 '만크'·'만극', 아니면 실제 확률
+    const st = (q) => [q.crit >= 1 - 5e-5 ? '만크' : `크리 ${fmtPct(Math.max(0, q.crit))}`, q.max >= 1 - 5e-5 ? '만극' : `극대 ${fmtPct(Math.max(0, q.max))}`].join('·');
+    const both = (p) => `50% 초과 ${st(p.hi)} / 50% 이하 ${st(p.lo)}`;
+    const box = $('#optSw'); box.textContent = ''; box.hidden = !sw;
+    if (sw) {
+      box.append(el('p', { class: 'opt-sw-h' }, el('b', { text: '하의 스위칭' }), ` 지금: ${both(sw.now)}`));
+      if (!same) {
+        const grp = el('div', { class: 'opt-sw-seg', role: 'group', 'aria-label': '만크·만극 맞출 기준' });
+        for (const o of sw.opts) {
+          const g0 = ok(o) ? o.r.gain : null;
+          const gt = g0 === null ? '못 맞춰요' : Math.abs(g0) < 0.00005 ? '그대로' : `${g0 > 0 ? '+' : '−'}${Math.abs(g0 * 100).toFixed(2)}%`;
+          const no = o.need ? [o.need.crit === null ? '만크' : '', o.need.max === null ? '만극' : ''].filter(Boolean).join('·') : '';
+          const sub = !ok(o) ? '보뎀을 60%까지 빼도 이 구간 만크·만극을 못 채워요' : both(o.p) + (no ? ` · 이 구간 ${no} 불가능` : '');
+          const b = el('button', { type: 'button', class: 'opt-sw-b', 'aria-pressed': String(o === pick), disabled: ok(o) ? null : '' },
+            el('span', { class: 't', text: o.t }), el('span', { class: 'g ' + (g0 > 0.00005 ? 'up' : g0 < -0.00005 ? 'down' : ''), text: gt }), el('span', { class: 's', text: sub }));
+          b.onclick = () => { cfg.sw = o.k; persist(); drawOpt(); };
+          grp.append(b);
+        }
+        box.append(grp);
+      }
     }
-    gain.append('최적으로 바꾸면 실투력 ', el('b', { class: 'up', text: '+' + (r.gain * 100).toFixed(2) + '%' }),
-      el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt) + ' ', el('span', { class: 'up', text: '(▲ ' + fmtInt(r.cpOpt - r.cp) + ')' }));
-    swNote();
+    const gain = $('#optGain'); gain.className = 'opt-gain'; gain.textContent = '';
+    if (sw && same) gain.append(el('small', { class: 'opt-sw', text: `하의 스위칭: 최적 배분이면 ${both(sw.opts[2].p)}라서 기준을 따로 안 나눴어요` }));
+    if (Math.abs(r.gain) < 0.00005) { gain.prepend('지금 배분이 이미 최적이에요'); return; }
+    const lead = pick && pick.k !== 'free' ? `${pick.t}에 맞추면 실투력 ` : '최적으로 바꾸면 실투력 ';
+    const up = r.gain > 0;
+    gain.prepend(lead, el('b', { class: up ? 'up' : 'down', text: (up ? '+' : '−') + Math.abs(r.gain * 100).toFixed(2) + '%' }),
+      el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt) + ' ', el('span', { class: up ? 'up' : 'down', text: (up ? '(▲ ' : '(▼ ') + fmtInt(Math.abs(r.cpOpt - r.cp)) + ')' }));
   }
 
   // ---------- 소켓 배분 최적화 (엑셀 "최적 소켓 배분 계산"): 바꿀 수 있는 소켓 칸을 옵션별로 다시 나눠 실투력이 가장 높은 배분을 찾음 ----------
@@ -1968,16 +1993,19 @@
   // 실제 확률은 시트 그대로: 크리 = MIN(1, 점감 뒤 크리 × 곱 배율 + 최종 가산 − 필드 크리 저항)(C446, 격려 전), 극대 = MIN(1, …)(C423)
   // 만까지 필요한 스탯창 값은 스탯창 크리(C17)·극대(C19)를 바꿔 가며 찾음. 마법석 칸 수는 소켓 배분 최적화의 한 칸 수치로 셈
   let capSeq = 0, capT = 0, capRes = null;
-  function capEval(over) {
+  // low: 하의 스위칭의 체력 50% 이하 구간(갈아입는 바지). 시트 '하의 스위칭 계산' AD열이 '현재·교체 후 계산' C열과 같은 줄로 그 구간을 계산함
+  const SW_CALC = '하의 스위칭 계산';
+  function capEval(over, low) {
     if (!simWb) simWb = new E.Workbook(M);
     simWb.assign(sheetInputs(Object.assign({}, inputs, over || {})));
-    const n = (a) => { const v = simWb.get(CALC, a); return typeof v === 'number' ? v : NaN; };
+    const sh = low ? SW_CALC : CALC, col = low ? 'AD' : 'C';
+    const n = (a) => { const v = simWb.get(sh, col + a); return typeof v === 'number' ? v : NaN; };
     // critEnc: 격려 중 크리(시트 C446+C447: 점감 뒤 크리에 C226만큼 곱으로 더함). encOn: 펫의 격려를 쓰는지(C35)
-    return { crit: n('C444') + n('C445') - n('C202'), critEnc: n('C444') * (1 + n('C226')) + n('C445') - n('C202'), encOn: simWb.get(CALC, 'C35') === true, max: n('C420') * n('C421') + n('C422'), res: n('C202') };
+    return { crit: n(444) + n(445) - n(202), critEnc: n(444) * (1 + n(226)) + n(445) - n(202), encOn: simWb.get(CALC, 'C35') === true, max: n(420) * n(421) + n(422), res: n(202) };
   }
   // 스탯창 값 x에서 실제 확률이 1 이상이 되는 가장 작은 x(0.01% 단위)
-  function capNeed(cell, key) {
-    const at = (x) => capEval({ [cell]: x })[key];
+  function capNeed(cell, key, low) {
+    const at = (x) => capEval({ [cell]: x }, low)[key];
     const cur = Number(inputs[cell]) || 0;
     let lo, hi;
     if (at(cur) >= 1 - 1e-9) { lo = 0; hi = cur; if (at(0) >= 1 - 1e-9) return 0; }
