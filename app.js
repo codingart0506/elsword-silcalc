@@ -607,7 +607,8 @@
   const SW_ROW0 = 72, SW_ROWS = 10;
   const SW_SOCK = '소켓 효과 (마법석)', SW_CHIP = '칩 (엑사&네블론)', SW_CART = '카트리지 (네블론)', SW_OV = '옵션변환 (네블론)', SW_EX = '추가 효과 (시줌)';
   const SW_EXA = '엑사스케일', SW_NEB = '네블론', SW_BOTH = [SW_EXA, SW_NEB];
-  const SW_SLOTS = [1, 2, 3, 4, 5].map(i => ({ id: 's' + i, name: '소켓 ' + i, cat: SW_SOCK, types: SW_BOTH }))
+  // 소켓: 네블론 5칸, 엑사스케일 4칸(5번째 소켓은 네블론만)
+  const SW_SLOTS = [1, 2, 3, 4, 5].map(i => ({ id: 's' + i, name: '소켓 ' + i, cat: SW_SOCK, types: i === 5 ? [SW_NEB] : SW_BOTH }))
     .concat([{ id: 'chip', name: '칩', cat: SW_CHIP, types: SW_BOTH }, { id: 'cart', name: '카트리지', cat: SW_CART, types: [SW_NEB], cart: true }])
     .concat([1, 2, 3].map(i => ({ id: 'ov' + i, name: '옵션변환 ' + i, cat: SW_OV, types: [SW_NEB] })))
     .concat([1, 2, 3].map(i => ({ id: 'ex' + i, name: '추가 효과 ' + i, cat: SW_EX, types: [SW_EXA] })));
@@ -762,7 +763,8 @@
       valNode._inp = inp;
     }
     swNodes[kv] = valNode._inp || valNode;
-    const last = s.cat !== SW_SOCK || !SW_SLOTS.some(x => x.cat === SW_SOCK && SW_SLOTS.indexOf(x) > SW_SLOTS.indexOf(s));
+    const typ = String((side === 'L' ? inputs.J28 : inputs.A_E68) ?? '');
+    const last = s.cat !== SW_SOCK || !SW_SLOTS.some(x => x.cat === SW_SOCK && x.types.includes(typ) && SW_SLOTS.indexOf(x) > SW_SLOTS.indexOf(s));
     const fill = last ? el('span', { class: 'sw-fill-sp' }) : el('button', { type: 'button', class: 'sw-fill', 'data-fill': k, title: '바로 아래 소켓도 똑같이', 'aria-label': `${s.name} 옵션을 바로 아래 소켓에도 똑같이`, onclick: () => swFillDown(side, s) });
     return el('div', { class: 'sw-half', 'data-side': side === 'L' ? '강배 바지' : '역강배 바지' }, makePicker(sel), valNode, fill);
   }
@@ -821,8 +823,9 @@
   function swFillDown(side, s) {
     const o = swRaw(inputs, swK(side, s)), v = swRaw(inputs, swK(side, s, 1));
     // 바로 아래 소켓 한 칸만 똑같이(계속 누르며 내려가면 됨)
-    const x = SW_SLOTS[SW_SLOTS.indexOf(s) + 1];
-    if (!x || x.cat !== SW_SOCK) return;
+    const typ = String((side === 'L' ? inputs.J28 : inputs.A_E68) ?? '');
+    const x = SW_SLOTS.slice(SW_SLOTS.indexOf(s) + 1).find(y => y.cat === SW_SOCK && y.types.includes(typ));
+    if (!x) return;
     setIn(swK(side, x), o === '' ? null : o);
     const kv = swK(side, x, 1); setIn(kv, v === '' ? null : v);
     setVal(kv, inputs[kv]);
@@ -1777,7 +1780,7 @@
           return { k, t, r: x, need, p: x && !x.infeasible && isFinite(x.cpOpt) ? ph(at(x)) : null };
         };
         const opts = [await mk('hi', '강배 기준 만크·만극', false), await mk('lo', '역강 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)) }];
-        if (opts.every(o => o.r)) sw = { opts, now: ph({}) };
+        if (opts.every(o => o.r)) sw = { opts, now: ph({}), need: { hi: opts[0].need, lo: opts[1].need } };
       }
     } catch (e) { console.error(e); }
     if (my !== optSeq) return; // 그사이 값이 바뀜: 새 계산이 그림
@@ -1807,6 +1810,9 @@
     const box = $('#optSw'); box.textContent = ''; box.hidden = !sw;
     if (sw) {
       box.append(el('p', { class: 'opt-sw-h' }, el('b', { text: '하의 스위칭' }), ` 지금: ${both(sw.now)}`));
+      // 만크·만극이 되는 스탯창 값(지금 입은 강배 바지 스탯창으로 잰 값). 두 바지의 크리·극대 차이가 여기서 보임
+      const nv1 = (v) => v === null ? '불가능' : v === 0 ? '항상 만' : fmtPct(v), nv = (q) => `크리 ${nv1(q.crit)}·극대 ${nv1(q.max)}`;
+      box.append(el('p', { class: 'opt-sw-h' }, `만크·만극 되는 스탯창 값(지금 바지 스탯창 기준): 50% 초과 ${nv(sw.need.hi)} / 50% 이하 ${nv(sw.need.lo)}`));
       if (!same) {
         const grp = el('div', { class: 'opt-sw-seg', role: 'group', 'aria-label': '만크·만극 맞출 기준' });
         for (const o of sw.opts) {
