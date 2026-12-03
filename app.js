@@ -1780,7 +1780,7 @@
           const okx = x && !x.infeasible && isFinite(x.cpOpt);
           return { k, t, r: x, need, p: okx ? ph(at(x)) : null, win: okx ? swWinOf(at(x)) : null };
         };
-        const opts = [await mk('hi', '강배 기준 만크·만극', false), await mk('lo', '역강 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)), win: swWinOf(at(r)) }];
+        const opts = [await mk('hi', '강배 바지 기준 만크·만극', false), await mk('lo', '역강 바지 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)), win: swWinOf(at(r)) }];
         // 만크·만극 선을 각 바지의 스탯창 값으로: 강배 바지는 그대로, 역강 바지는 그 선일 때 역강 바지 스탯창 값
         const nl = opts[1].need, lw = (c, key, v) => v === null ? null : v === 0 ? 0 : swWinOf({ [c]: v })[key];
         if (opts.every(o => o.r)) sw = { opts, now: ph({}), winNow: swWinOf({}), need: { hi: opts[0].need, lo: { crit: lw('C17', 'crit', nl.crit), max: lw('C19', 'max', nl.max) } } };
@@ -1814,7 +1814,7 @@
     }
     // 구간별 크리·극대 상태: 만이면 '만크'·'만극', 아니면 실제 확률
     const st = (q) => [q.crit >= 1 - 5e-5 ? '만크' : `크리 ${fmtPct(Math.max(0, q.crit))}`, q.max >= 1 - 5e-5 ? '만극' : `극대 ${fmtPct(Math.max(0, q.max))}`].join('·');
-    const both = (p) => `50% 초과 ${st(p.hi)} / 50% 이하 ${st(p.lo)}`;
+    const both = (p) => `강배 바지 ${st(p.hi)} / 역강 바지 ${st(p.lo)}`;
     const box = $('#optSw'); box.textContent = ''; box.hidden = !sw;
     if (sw) {
       box.append(el('p', { class: 'opt-sw-h' }, el('b', { text: '하의 스위칭' }), ` 지금: ${both(sw.now)}`));
@@ -1827,7 +1827,7 @@
           const g0 = ok(o) ? o.r.gain : null;
           const gt = g0 === null ? '못 맞춰요' : Math.abs(g0) < 0.00005 ? '그대로' : `${g0 > 0 ? '+' : '−'}${Math.abs(g0 * 100).toFixed(2)}%`;
           const no = o.need ? [o.need.crit === null ? '만크' : '', o.need.max === null ? '만극' : ''].filter(Boolean).join('·') : '';
-          const sub = !ok(o) ? '보뎀을 60%까지 빼도 이 구간 만크·만극을 못 채워요' : both(o.p) + (no ? ` · 이 구간 ${no} 불가능` : '');
+          const sub = !ok(o) ? '보뎀을 60%까지 빼도 이 바지 기준 만크·만극을 못 채워요' : both(o.p) + (no ? ` · 이 바지는 ${no} 불가능` : '');
           const b = el('button', { type: 'button', class: 'opt-sw-b', 'aria-pressed': String(o === pick), disabled: ok(o) ? null : '' },
             el('span', { class: 't', text: o.t }), el('span', { class: 'g ' + (g0 > 0.00005 ? 'up' : g0 < -0.00005 ? 'down' : ''), text: gt }), el('span', { class: 's', text: sub }));
           b.onclick = () => { cfg.sw = o.k; persist(); drawOpt(); };
