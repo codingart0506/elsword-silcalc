@@ -655,7 +655,7 @@
     box.append(el('p', { class: 'av-hint', text: `세트: ${r.best.setLabels.join(' · ') || '없음'}` }));
     if (r.stats) {
       const notes = ['아바타 세트 효과는 3세트까지만 들어가요'];
-      if (r.keepSock) notes.unshift('마법석은 그대로 두고 계산했어요(크리·극대·힘트마 마법석을 안 옮김)');
+      if (r.keepSock) notes.unshift('마법석은 그대로 두고 계산했어요(크리·극대·힘트마 마법석을 안 바꿈)');
       if (r.stats.capped) notes.push('비슷한 조합이 너무 많아 위쪽 일부만 실투력으로 다시 쟀어요');
       box.append(el('ul', { class: 'av-notes' }, ...notes.map(t => el('li', { text: t }))));
     }
