@@ -470,7 +470,14 @@
     const bare = Math.round(Math.max(0, now - worn) * 100) / 100;
     return { cap, bare, list: coolSteps(bare, cap) };
   }
+  // 마법석 그대로 두기(계산 조건). 켜면 크리·극대·힘트마 마법석을 옮기지 않고 아바타·악세만 바꿈
+  function bindKeepSock() {
+    const cb = $('#avKeepSock'); if (!cb || cb.dataset.bound) return;
+    cb.dataset.bound = '1'; cb.checked = !!st.o.keepSock;
+    cb.onchange = () => { st.o.keepSock = cb.checked; save(); result = null; renderResult(); };
+  }
   function renderCool() {
+    bindKeepSock();
     const box = $('#avCoolBox'); if (!box) return; box.textContent = '';
     const o = st.o, { cap, bare, list } = coolChoices();
     const s = el('select', { id: 'avCoolSel' });
@@ -588,7 +595,7 @@
         head.textContent = '';
         head.append(el('p', { class: 'av-vs-verdict' }, d < 0.3 ? `거의 같아요. ${top.n}${iga(top.n)} ${low.n}보다 ${d.toFixed(2)}% 높아요` : `${top.n}${iga(top.n)} ${low.n}보다 ${d.toFixed(2)}% 더 높아요`));
         head.append(el('p', { class: 'av-rival-note', text: cur === 'opt'
-          ? `지금 ${fmt(base0)} 기준 · 하의 악세마다 가장 높게 다시 골랐어요`
+          ? `지금 ${fmt(base0)} 기준 · 하의 악세마다 가장 높게 다시 골랐어요${r.keepSock ? '(마법석은 그대로)' : ''}`
           : matched
           ? `지금 ${fmt(base0)} 기준 · 크리는 ${MODE_TXT[cur]}(${pc(rv.critT)}) 힘트마로 맞추고, 극대화는 ${goalM}(${pc(rv.maxT)})까지 채우는 게 더 높을 때만 채웠어요`
           : `지금 ${fmt(base0)} 기준` }));
@@ -631,6 +638,7 @@
     box.append(el('p', { class: 'av-hint', text: `세트: ${r.best.setLabels.join(' · ') || '없음'}` }));
     if (r.stats) {
       const notes = ['아바타 세트 효과는 3세트까지만 들어가요'];
+      if (r.keepSock) notes.unshift('마법석은 그대로 두고 계산했어요(크리·극대·힘트마 마법석을 안 옮김)');
       if (r.stats.capped) notes.push('비슷한 조합이 너무 많아 위쪽 일부만 실투력으로 다시 쟀어요');
       box.append(el('ul', { class: 'av-notes' }, ...notes.map(t => el('li', { text: t }))));
     }
@@ -1196,14 +1204,15 @@
   const suitVec = (n) => xVec(SUITS[n], SUIT_X);
   const bottomVec = (n) => { const isSr = !!(BOTTOMS[n] && BOTTOMS[n].sr), a = xVec(BOTTOMS[n], SUIT_X), b = xVec(srSet(srFixed() + (isSr ? 1 : 0)), SUIT_X); for (let i = 0; i < XN; i++) a[i] += b[i]; return a; };
   // 실투력 모델(버프 조합 base마다 하나). worn·suitNow·bNow: 지금 낀 것(스탯창 값에 이미 들어 있음)
-  function xModel(base, worn, suitNow, bNow) {
+  // keep: 마법석은 그대로(크리·극대 ↔ 힘트마를 안 옮김)
+  function xModel(base, worn, suitNow, bNow, keep) {
     base = base || {};
     const inp = Object.assign({}, APP.inputs(), base), cs = curStats(), cap = APP.coolCap ? APP.coolCap() : 35;
     const W = R.wornContribution(db, worn).sums, Wv = xVec(W), sv0 = suitVec(suitNow), bv0 = bottomVec(bNow);
     for (let i = 0; i < XN; i++) Wv[i] += sv0[i] + bv0[i];
     const curCool = Number(cs['쿨감']) || 0, bare = curCool - (W['쿨감'] || 0), AO = atkConv();
     const sk = APP.sockInfo ? APP.sockInfo() : { v: { crit: 6, max: 6, boss: 3, boss2: 2.5 }, counted: false, n: null, rawC: 0, rawM: 0 };
-    const vc = sk.v.crit || 6, vm = sk.v.max || 6, vb = sk.v.boss || 3, vh = sk.v.boss2 || 2.5, NR = 12;
+    const vc = sk.v.crit || 6, vm = sk.v.max || 6, vb = sk.v.boss || 3, vh = sk.v.boss2 || 2.5, NR = keep ? 0 : 12;
     const haveH = sk.counted ? sk.n.boss2 : 0, bossSlots = sk.counted ? sk.n.boss + sk.n.boss2 : Infinity;
     const drop = (t) => { if (t <= 0) return t * vb; const a = Math.min(t, haveH); return a * vh + (t - a) * vb; };
     const r6 = (x) => Math.round(x * 1e6) / 1e6;
@@ -1299,7 +1308,7 @@
     let cCD = 0;
     for (const dr of [vc, -vc]) { const dw = wc(dr); if (Math.abs(dw) > 0.05) { z.fill(0); z[I_CD] = 5; z[I_CR] = dr; calls++; cCD = (lg(over(z, 0, 0)) - h(I_CD, 5) - h(I_CR, dr)) / (5 * dw); break; } }
     // 마법석 옮김 범위: 소켓 칸 수를 넣었으면 그 안에서. 원래 수치·보뎀이 0 밑으로는 못 감
-    const ncLo0 = sk.counted ? -sk.n.crit : -NR, nmLo0 = sk.counted ? -sk.n.max : -NR;
+    const ncLo0 = keep ? 0 : sk.counted ? -sk.n.crit : -NR, nmLo0 = keep ? 0 : sk.counted ? -sk.n.max : -NR;
     const Rm = new Map();
     // 크리·극대·보뎀(+크뎀 곱 항)을 마법석까지 맞춘 가장 높은 값. arg: 그때 옮긴 칸 수
     const R4 = (dc, dm, db, dcd) => {
@@ -1937,10 +1946,11 @@
       return r;
     };
     // 첫 버프 조합: 하의 악세마다 따로(비교 표용). 다른 버프 조합: 하의 악세를 함께 넣고, 지금까지 1등보다 낮은 갈래는 건너뜀
-    const M0 = xModel(bases[0], worn, worn['한벌'] || '', bNow); models.push(M0);
+    const keepSock = !!o.keepSock;
+    const M0 = xModel(bases[0], worn, worn['한벌'] || '', bNow, keepSock); models.push(M0);
     for (const bn of bottoms) doRun(bases[0], M0, [bn], false);
-    for (const b of bases.slice(1)) { const Mo = xModel(b, worn, worn['한벌'] || '', bNow); models.push(Mo); doRun(b, Mo, bottoms, true); }
-    const r = { cpNow: APP.cpWith({}), coolTarget: T, bare: { baseCooldownBare: bareCool }, cur: { score: 0 }, mode: '최고 보장 탐색', gain: 0, cands: [], best: null };
+    for (const b of bases.slice(1)) { const Mo = xModel(b, worn, worn['한벌'] || '', bNow, keepSock); models.push(Mo); doRun(b, Mo, bottoms, true); }
+    const r = { cpNow: APP.cpWith({}), coolTarget: T, bare: { baseCooldownBare: bareCool }, cur: { score: 0 }, mode: '최고 보장 탐색', gain: 0, cands: [], best: null, keepSock };
     if (!runs.length) return r;
     const better = (a, b) => (b.best.cp > a.best.cp + 0.5 || (Math.abs(b.best.cp - a.best.cp) <= 0.5 && b.best.ch < a.best.ch)) ? b : a;
     let top = runs.reduce(better);
@@ -1988,7 +1998,7 @@
         const owned = st.ownOn ? new Set([...(st.own || []), ...PARTS.map(x => p.worn[x]).filter(Boolean)]) : null;
         const fx = p.fixed || {}, f5 = !!p.fiveFixed, anyFix = f5 || Object.values(fx).some(Boolean);
         const cool = Number(st.o.cool) || 0, atLeast = st.o.coolAtLeast !== false;
-        const go = (o) => runExact(Object.assign({ owned, fixed: fx, fiveFixed: f5, cool, atLeast }, o));
+        const go = (o) => runExact(Object.assign({ owned, fixed: fx, fiveFixed: f5, cool, atLeast, keepSock: !!st.o.keepSock }, o));
         const r = go({});
         result = { r };
         if (!r.best) {

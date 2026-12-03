@@ -1068,3 +1068,4 @@ input.ocr-check:focus { background: #fff !important; }
 .av-five-t td.down { color: var(--sub); }
 .av-five-tag { font-size: 12px; font-weight: 600; color: var(--blue); }
 .av-five-fx { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); }
+.av-keep { margin-top: 10px; font-size: 14px; }
