@@ -199,7 +199,8 @@
     const boxes = slotBoxes(gear.grid); if (!boxes) return { ok: false, why: '장비창 칸 위치를 못 잡았어요' };
     const bg = bgColor(canvas, boxes);
     let cand = charsOfClass((gear.cls && gear.cls.match && gear.cls.match.name) || APP.cls());
-    const byBg = bg ? A.charNames.map((n, k) => ({ k, d: Math.hypot(...A.bg[k].map((v, j) => v - bg[j])) })).sort((a, b) => a.d - b.d) : [];
+    // 배경색 견본이 없는 캐릭터(키림: 아직 스샷이 없음)는 배경색으로는 안 고름. 전직으로만 찾음
+    const byBg = bg ? A.charNames.map((n, k) => A.bg[k] ? { k, d: Math.hypot(...A.bg[k].map((v, j) => v - bg[j])) } : null).filter(Boolean).sort((a, b) => a.d - b.d) : [];
     if (!cand) cand = byBg.length ? [byBg[0].k] : null;
     else if (cand.length > 1 && byBg.length) cand = [byBg.find(x => cand.includes(x.k)).k];
     if (!cand) return { ok: false, why: '캐릭터를 알 수 없어요' };
