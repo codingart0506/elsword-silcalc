@@ -703,6 +703,9 @@ body.view-rank .who, body.view-admin .who { display: none; }
 .tools .tool-tabs .tab { flex: 1 1 0; min-width: 0; white-space: nowrap; padding-left: 4px; padding-right: 4px; }
 .tool-panel:not(.on) { display: none !important; }
 .cap-enc { display: block; font-size: 12px; font-weight: 400; color: var(--sub); margin-top: 2px; }
+.cap-table td.cap-low { color: var(--up); font-weight: 700; }
+.cap-table td.cap-over { color: var(--down); font-weight: 700; }
+.cap-table td.cap-need { font-weight: 600; }
 .av-opt .av-hint { flex-basis: 100%; margin: 0; }
 .av-own-on { margin: 4px 0 10px; }
 .av-own-set { padding: 8px 0; border-bottom: 1px solid var(--line); }

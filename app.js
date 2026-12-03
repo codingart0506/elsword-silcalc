@@ -2053,24 +2053,18 @@
   function drawCap() {
     const body = $('#capBody'); if (!body) return; body.textContent = '';
     const r0 = capRes; if (!r0 || r0.key !== store.current) return;
-    const tb = el('table', { class: 'opt-table cap-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '항목' })), el('th', { scope: 'col', text: '현재 스탯' }), el('th', { scope: 'col', text: '만크극까지' }))));
+    // 현재 스탯과 그 캐릭터의 만크·만극 스탯창 값만. 현재가 모자라면 빨강, 넘치면 파랑
+    const tb = el('table', { class: 'opt-table cap-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '항목' })), el('th', { scope: 'col', text: '현재 스탯' }), el('th', { scope: 'col', text: '만크·만극' }))));
     const tbody = el('tbody'); tb.append(tbody);
     for (const r of r0.rows) {
-      let txt, cls = 'same';
-      if (r.need === null) { txt = `${r.cell === 'C17' ? '격려 없이는 ' : ''}불가능 (최대 ${fmtPct(r.max)})`; cls = 'up'; }
-      else if (r.cur < r.need) { txt = `+${fmtPct(r.need - r.cur)}${r.add != null ? ` (마법석 ${r.add}칸)` : ''}`; cls = 'up'; }
-      else { txt = r.cur - r.need < 5e-5 ? `${r.cap}이에요` : `${r.cap}, ${fmtPct(r.cur - r.need)} 남아요${r.spare ? ` (마법석 ${r.spare}칸)` : ''}`; cls = 'down'; }
-      const td = el('td', { class: cls, text: txt });
-      // 격려 중(펫 격려): 격려 없이 만크가 아니면 한 줄 더
-      if (r.needEnc !== undefined && (r.need === null || r.cur < r.need)) {
-        const e = r.needEnc === null ? `격려 중에도 불가능 (최대 ${fmtPct(r.maxEnc)})` : r.cur < r.needEnc ? `격려 중엔 +${fmtPct(r.needEnc - r.cur)}` : '격려 중엔 만크예요';
-        td.append(el('small', { class: 'cap-enc', text: e }));
-      }
-      tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), el('td', { text: fmtPct(r.cur) }), td));
+      const low = r.need === null || r.cur < r.need - 5e-5, over = r.need !== null && r.cur > r.need + 5e-5;
+      const td = el('td', { class: 'cap-need', text: r.need === null ? `불가능 (최대 ${fmtPct(r.max)})` : fmtPct(r.need) });
+      // 펫 격려를 쓰면 격려 중 만크 값도 작게
+      if (r.needEnc !== undefined && r.needEnc !== r.need) td.append(el('small', { class: 'cap-enc', text: r.needEnc === null ? '격려 중에도 불가능' : `격려 중 ${fmtPct(r.needEnc)}` }));
+      tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(r.cur) }), td));
     }
     body.append(tb);
-    const need = r0.rows.map(r => `${r.name.slice(0, 2)} ${r.need === null ? '불가능' : fmtPct(r.need)}${r.needEnc != null && r.need !== null && r.needEnc < r.need - 5e-5 ? ` (격려 중 ${fmtPct(r.needEnc)})` : r.needEnc != null && r.need === null ? ` (격려 중 ${fmtPct(r.needEnc)})` : ''}`).join(', ');
-    body.append(el('p', { class: 'opt-hint', text: `만크·만극 스탯창 값: ${need} · 필드 크리 저항 ${fmtPct(r0.res, 0)} 포함` }));
+    body.append(el('p', { class: 'opt-hint', text: `필드 크리 저항 ${fmtPct(r0.res, 0)} 포함` }));
     const m = r0.m, gain = el('p', { class: 'opt-gain' });
     if (m && m.moves && m.moves.length) {
       const mv = m.moves.map(x => x.n > 0 ? `힘트마 ${x.n}칸 → ${x.t}` : `${x.t} ${-x.n}칸 → 힘트마`).join(', ');
