@@ -21,7 +21,12 @@
   // 동작속도(spd)는 실투력 시트에 칸이 없어서 안 씀
   const SUIT_CELL = { crit: 'C17', max: 'C19', mos: 'C33', pol: 'C20', adapt: 'C14', dot: 'C22', boss: 'C21' };
   const db = R.prepareDb(A.items);
-  const optionsOf = (part) => part === '아바타5셋' ? db.fiveSetList.map(s => db.fiveSetDisplay.get(s)) : part === '한벌' ? Object.keys(SUITS) : [...(db.partCandidates.get(part) || [])];
+  // 목록은 출시 순서로(avdata.js의 sets가 출시일 순). 세트가 없는 것은 원래 순서대로 뒤에
+  const SET_RANK = new Map((A.sets || []).map((s, i) => [s, i]));
+  const FIVE_SET = new Map([...db.fiveSetDisplay].map(([s, d]) => [d, s]));
+  const rankOf = (d) => { const s = FIVE_SET.get(d) || db.displayToSet.get(d); return SET_RANK.has(s) ? SET_RANK.get(s) : 1e9; };
+  const byRelease = (list) => list.map((d, i) => [d, i]).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const optionsOf = (part) => part === '한벌' ? Object.keys(SUITS) : byRelease(part === '아바타5셋' ? db.fiveSetList.map(s => db.fiveSetDisplay.get(s)) : [...(db.partCandidates.get(part) || [])]);
   const short = (d) => { const t = String(d || ''); const m = t.match(/^(.+?) : (.+)$/); return m ? m[2] + ' · ' + m[1] : t; };
 
   // ---------- 저장 (세팅별 착용·고정, 공용 계산 조건·보유 목록) ----------
@@ -536,6 +541,7 @@
     if (!keepNow) for (const m of moves) extraRow(`마법석(${m.t})`, m.n > 0 ? m.from : `${m.t} ${-m.n}칸`, m.n > 0 ? `${m.t} ${m.n}칸` : `힘트마 ${-m.n}칸`);
     if (r.best.coolReal != null && curCool > 0) { const c2 = (x) => `${Math.round(x * 100) / 100}%`; extraRow('쿨감', c2(curCool), keepNow ? c2(curCool) : c2(r.best.coolReal)); }
     box.append(el('table', { class: 'av-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '부위' })), el('th', { scope: 'col', text: '지금' }), el('th', { scope: 'col', text: '추천' }))), tb));
+    { const fb = fiveAlts(p, keepNow || !changed ? (p.worn['아바타5셋'] || '') : (rec['아바타5셋'] || ''), keepNow || !changed ? {} : r.best.over, keepNow || !changed); if (fb) box.append(fb); }
     // 하의 악세 비교: 지금 실투력은 스탯 창(지금 낀 하의 악세가 이미 들어 있음)으로 재서 칸만 바꿔선 안 변하니, 따로 보여 줌
     const rv = !keepNow && r.best.rivals;
     if (rv && rv.modes) {
@@ -628,6 +634,50 @@
       if (r.stats.capped) notes.push('비슷한 조합이 너무 많아 위쪽 일부만 실투력으로 다시 쟀어요');
       box.append(el('ul', { class: 'av-notes' }, ...notes.map(t => el('li', { text: t }))));
     }
+  }
+  // 5셋 다른 후보: 추천(또는 지금) 세팅에서 5셋만 바꿨을 때의 실투력. 5셋은 효과가 비슷한 게 많아서 순위와 차이를 같이 보여 줌
+  // 5셋은 악세 세트 효과(3세트까지)와 따로라서, 5셋끼리의 스탯 차이만 계산기 칸에 더하면 됨(한벌과 같은 셈법)
+  const FIVE_KEY = { '크리': 'crit', '극대': 'max', '고정공': 'atk', '물마퍼': 'mp', '적응력': 'adapt', '양극화': 'pol', '추피': 'dot', '보댐증': 'boss', '모스댐': 'mos' };
+  const FIVE_TXT = [['크리', '크리'], ['극대', '극대'], ['양극화', '양극화'], ['추피', '추가 지속'], ['적응력', '적응력'], ['초적응력', '초적응력'], ['강배', '강배'], ['역강배', '역강배'], ['100이하', '100% 이하'], ['모스댐', '모스뎀'], ['크댐증', '크뎀'], ['보댐증', '보뎀'], ['물마퍼', '물마공%'], ['초댐증', '초월뎀'], ['강렬댐증', '강렬뎀']];
+  function fiveText(d) {
+    const st = db.fiveSetStats.get(FIVE_SET.get(d)) || {}, n = (v) => String(Math.round(v * 100) / 100), out = [];
+    for (const [k, t] of FIVE_TXT) {
+      const v = st[k] || 0; if (!v) continue;
+      if (k === '강배' && v === (st['역강배'] || 0)) { out.push(`강배·역강배 ${n(v)}`); continue; }
+      if (k === '역강배' && v === (st['강배'] || 0)) continue;
+      out.push(`${t} ${n(v)}`);
+    }
+    return out.join(' · ');
+  }
+  function fiveAlts(p, cur, base, isNow) {
+    if (!cur || !APP.cpWith || !base || !FIVE_SET.has(cur)) return null;
+    const own = st.ownOn ? new Set(st.own || []) : null;
+    const list = optionsOf('아바타5셋').filter(d => d === cur || !own || own.has(d));
+    if (list.length < 2) return null;
+    const s0 = db.fiveSetStats.get(FIVE_SET.get(cur)) || {}, inp = APP.inputs();
+    const cp0 = APP.cpWith(base); if (!(cp0 > 0)) return null;
+    const rows = list.map(d => {
+      if (d === cur) return { d, cp: cp0 };
+      const s1 = db.fiveSetStats.get(FIVE_SET.get(d)) || {}, o = Object.assign({}, base), delta = {};
+      for (const k of R.TARGET_STATS) {
+        const v = (s1[k] || 0) - (s0[k] || 0); if (!v) continue;
+        if (FIVE_KEY[k]) { delta[FIVE_KEY[k]] = v; continue; }
+        if (k === '쿨감') return { d, cp: -1 };  // 쿨감이 붙은 5셋은 없음(있으면 목표 쿨감 때문에 따로 따져야 해서 뺌)
+        for (const c of STAT_CELL[k] || []) o[c] = Math.round(((Number(c in o ? o[c] : inp[c]) || 0) + v / 100) * 1e6) / 1e6;
+      }
+      statOver(o, delta);
+      return { d, cp: APP.cpWith(o) };
+    }).filter(x => x.cp > 0).sort((a, b) => b.cp - a.cp);
+    const top = rows.slice(0, 6); if (!top.some(x => x.d === cur)) top.push(rows.find(x => x.d === cur));
+    const pct = (x) => { const v = (x.cp / cp0 - 1) * 100; return Math.abs(v) < 0.005 ? '±0.00%' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%`; };
+    const tb = el('tbody', null, ...top.map((x, i) => el('tr', { class: x.d === cur ? 'chg' : '' },
+      el('th', { scope: 'row', text: String(rows.indexOf(x) + 1) }),
+      el('td', null, el('b', { text: x.d.replace(/ 5셋$/, '') }), x.d === cur ? el('span', { class: 'av-five-tag', text: isNow ? ' 지금' : ' 추천' }) : '', el('span', { class: 'av-five-fx', text: fiveText(x.d) })),
+      el('td', { class: x.d === cur ? 'same' : x.cp > cp0 ? 'up' : 'down', text: x.d === cur ? '기준' : pct(x) }))));
+    return el('details', { class: 'av-five' },
+      el('summary', { text: `5셋 다른 후보 보기 (${rows.length}개 중 위에서 ${top.length}개)` }),
+      el('p', { class: 'av-hint', text: `${isNow ? '지금' : '추천'} 세팅에서 5셋만 바꿨을 때 실투력 차이예요. 다른 칸과 마법석은 그대로 두고 쟀어요` }),
+      el('table', { class: 'av-table av-five-t' }, el('thead', null, el('tr', null, el('th', { scope: 'col', text: '순위' }), el('th', { scope: 'col', text: '5셋 · 효과' }), el('th', { scope: 'col', text: '실투력' }))), tb));
   }
   // 아바타 점수 상위 조합을 계산기 본체(시트와 같은 실투력 계산)에 넣어 실투력으로 다시 줄 세움
   const STAT_CELL = { '적응력': ['C14'], '초적응력': ['C15'], '강배': ['C24'], '역강배': ['C25'], '100이하': ['C26'], '추피': ['C22'], '양극화': ['C20'], '모스댐': ['C33'], '초댐증': ['C30'], '크댐증': ['C18'], '보댐증': ['C21'], '쿨감': ['C31', 'C32'], '강렬댐증': ['C29'] };
