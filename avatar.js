@@ -22,7 +22,8 @@
   const SUIT_CELL = { crit: 'C17', max: 'C19', mos: 'C33', pol: 'C20', adapt: 'C14', dot: 'C22', boss: 'C21' };
   const db = R.prepareDb(A.items);
   // 목록은 출시 순서로(avdata.js의 sets가 출시일 순). 세트가 없는 것은 원래 순서대로 뒤에
-  const SET_RANK = new Map((A.sets || []).map((s, i) => [s, i]));
+  // A.sets는 오래된 것부터라서 거꾸로 매김: 최신 아바타가 목록 위로
+  const SET_RANK = new Map((A.sets || []).map((s, i, a) => [s, a.length - 1 - i]));
   const FIVE_SET = new Map([...db.fiveSetDisplay].map(([s, d]) => [d, s]));
   const rankOf = (d) => { const s = FIVE_SET.get(d) || db.displayToSet.get(d); return SET_RANK.has(s) ? SET_RANK.get(s) : 1e9; };
   const byRelease = (list) => list.map((d, i) => [d, i]).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || a[1] - b[1]).map(x => x[0]);
@@ -410,7 +411,7 @@
   function renderOwn() {
     const box = $('#avOwnBody'); if (!box) return; box.textContent = '';
     syncOwn();
-    const sets = ownSets(), itemsOf = ownItemsOf;
+    const sets = ownSets().reverse(), itemsOf = ownItemsOf; // 최신 세트가 위로(한벌 아바타는 맨 위 그대로)
     // 전체 선택 = 세트 아바타 + 한벌 아바타(기간제 빼고) + 일반 악세 하의. 처음 켜면 이걸로 체크해 두고, 없는 것만 끄게 함
     const all = ownAll();
     const on = el('input', { type: 'checkbox' }); on.checked = !!st.ownOn;
