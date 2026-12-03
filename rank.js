@@ -363,6 +363,7 @@
     const take = (rr) => { for (const [k, f] of Object.entries(rr.found || {})) if (!res[k] && f && typeof f.value === 'number') res[k] = { v: f.value, low: f.score < 0.8 || !!f.guessed }; };
     take(r);
     res.small = !!r.small; res.doubt = (r.doubt || []).filter(k => k !== 'C35'); // 글자가 작은 사진: 두 번 읽어 값이 달랐던 칸
+    res.cand = r.cand || {}; // 그 칸들을 여러 번 읽은 값들(올린 값이 그중 하나면 맞은 걸로 봄)
     let atkList = r.atk || [];
     // 공격력·적응력 줄을 못 읽었으면: 공격력에 마우스를 올려 뜬 설명 창 때문에 창 위치를 아래쪽만 잡은 경우가 있어서,
     // 창 위쪽으로 넓힌 부분만 한 번 더 읽어 빈 칸을 채움
@@ -413,6 +414,7 @@
     const swap = eq || big(pv('C24'), pv('C25')) || big(num(inp.C24), num(inp.C25)) || big(pv('C24'), num(inp.C25)) || big(num(inp.C24), pv('C25'));
     const pants = [];
     let atkUnread = false; // 이 전직의 공격력을 사진에서 못 읽음(가장 중요한 칸이라 '같아요'라고 하지 않음)
+    let candHit = 0; // 읽을 때마다 값이 달랐는데 그중 하나가 올린 값과 같은 칸 수
     for (const f of O.FIELDS) {
       const c = f.cell; if (!c || c === 'C35') continue; // 동작속도는 계산에 안 씀
       const pct = f.kind === 'pct', up = num(inp[c]);
@@ -425,15 +427,17 @@
         if (o && up != null && Math.abs(up - o.v) < 0.5) { diff.push({ c, name, up: fmt(up, pct), shot: '못 읽음', note: `올린 값이 사진의 ${otherT} 공격력과 같아요` }); continue; }
         atkUnread = true;
       }
+      // 글자가 작아 읽을 때마다 값이 달라 비운 칸: 올린 값이 읽은 값들 중 하나면 같은 걸로 셈(84.80 ↔ 84.30처럼 3↔8 헷갈림)
+      if (!r && up != null && res.cand && (res.cand[c] || []).some(v => Math.abs(up - v) < (pct ? 5e-6 : 0.5))) { same++; candHit++; continue; }
       if (!r) { if (up) miss.push(name); continue; }
       if (up != null && Math.abs(up - r.v) < (pct ? 5e-6 : 0.5)) same++;
       else if (swap && (c === 'C24' || c === 'C25')) pants.push(`${name} 올린 ${fmt(up, pct)}, 사진 ${fmt(r.v, pct)}`);
       else diff.push({ c, v: r.v, name, up: fmt(up, pct), shot: fmt(r.v, pct), low: r.low });
     }
-    return { diff, miss, same, pants, eq, atkUnread };
+    return { diff, miss, same, pants, eq, atkUnread, candHit };
   }
   function showShotCheck(box, res, inp) {
-    const { diff, miss, same, pants, eq, atkUnread } = cmpShot(res, inp);
+    const { diff, miss, same, pants, eq, atkUnread, candHit } = cmpShot(res, inp);
     box.innerHTML = '';
     if (!same && !diff.length && !pants.length) {
       box.className = 'adm-ocr warn';
@@ -457,7 +461,8 @@
     // 글자가 작은 사진: 신청한 값을 같은 사진에서 화면인식으로 채웠다면 둘 다 같은 숫자로 틀릴 수 있어서 '같아요'만 믿으면 안 됨
     if (res.small) {
       if (box.className === 'adm-ocr ok') box.className = 'adm-ocr warn';
-      box.append(el('small', { class: 'miss', text: `글자가 작게 찍힌 사진이라 숫자를 잘못 읽었을 수 있어요. 같다고 나와도 사진에서 직접 확인해 주세요${res.doubt && res.doubt.length ? ` (두 번 읽어 값이 달라 뺀 칸 ${res.doubt.length}개)` : ''}` }));
+      const dn = res.doubt ? res.doubt.length : 0;
+      box.append(el('small', { class: 'miss', text: `글자가 작게 찍힌 사진이라 숫자를 잘못 읽었을 수 있어요. 같다고 나와도 사진에서 직접 확인해 주세요${dn ? ` (읽을 때마다 값이 달랐던 칸 ${dn}개${candHit ? `, 그중 ${candHit}개는 읽은 값 하나가 올린 값과 같아요` : ''})` : ''}` }));
     }
     if (pants.length) box.append(el('small', { class: 'miss', text: `강배·역강배 바지를 갈아입는 세팅(${eq ? '강배 역강배 수치 동일을 켬' : '두 수치 차이 12%p 이상'})이라 사진과 달라도 돼요: ${pants.join(' / ')}` }));
     if (miss.length) box.append(el('small', { class: 'miss', text: `사진에 없거나 못 읽은 항목: ${miss.join(', ')} (즐겨찾기만 보기로 숨긴 줄은 사진에 안 나와요)` }));

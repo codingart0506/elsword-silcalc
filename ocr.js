@@ -525,12 +525,25 @@
         const mine = atkAll.filter(a => a.kind === rk && fit(a.value)).sort((a, b) => b.score - a.score)[0];
         if (mine && found.C11 && found.C11.kind !== rk) found.C11 = Object.assign({}, found.C11, { value: mine.value, score: Math.min(found.C11.score, mine.score), kind: rk });
         else if (found.C11 && found.C11.kind === rk && !fit(found.C11.value)) found.C11 = Object.assign({}, found.C11, { score: Math.min(found.C11.score, 0.5) });
+        // 범위 쪽(물리/마법) 공격력을 못 찾았는데, 공격력 이름이 마우스 커서에 가려 깨진 경우('마 법 공 2 놀 152157'):
+        // 같은 줄에서 '마법'/'물리' 바로 뒤(12글자 안)에 오는 큰 정수가 범위와 맞으면 그 값을 씀('확인 필요'로)
+        if (!mine && !(found.C11 && found.C11.kind === rk && fit(found.C11.value))) {
+          const re = new RegExp((rk === '마법' ? '마\\s*법' : '물\\s*리') + '[^%]{0,12}?(?<![\\d.,])(\\d{4,7})(?![\\d.,%])');
+          for (const row of rows) {
+            const m = re.exec(String(row.text)); if (!m) continue;
+            const v = Number(m[1]);
+            if (!fit(v) || v > rng.value) continue;
+            found.C11 = { cell: 'C11', value: v, score: 0.79, text: String(row.text).trim(), conf: row.conf, label: rk + ' 공격력', guessed: true, kind: rk, raw: m[1], fromRange: true };
+            atkAll.push({ value: v, score: 0.79, kind: rk });
+            break;
+          }
+        }
       }
     }
     // 글자가 작게 찍힌 사진(줄 간격 SMALL_PITCH px 미만, 게임 화면 1366 미만쯤): 숫자를 비슷한 숫자로 잘못 읽기 쉬움.
     // 배율을 바꿔 같은 곳을 한 번 더 읽고, 두 번 값이 다른 칸은 비움(빨간 칸으로 직접 넣게). 매번 똑같이 틀리는 건 못 잡으므로 화면에서 '확인 필요'로도 표시
     const small = pitch !== null && pitch < SMALL_PITCH;
-    const doubt = [];
+    const doubt = [], cand = {}; // cand: 비운 칸마다 여러 번 읽은 값들(관리자 확인에서 올린 값이 그중 하나인지 봄)
     const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
     // 게임은 %를 소수 둘째 자리까지 보여 줌. 공격력은 범위 최댓값보다 클 수 없음
     const sane = (k, f) => {
@@ -550,7 +563,8 @@
         const r3 = await recognize(src, a, null, { scale: pre._scale * 1.35, noVerify: true });
         for (const [k, f] of Object.entries(r3.found)) if (!again[k]) again[k] = f;
       }
-      const diffK = Object.keys(found).filter(k => again[k] && !same(again[k].value, found[k].value));
+      // 범위 창과 맞춰 고른 공격력(fromRange)은 다시 읽은 값으로 바꾸지 않음
+      const diffK = Object.keys(found).filter(k => again[k] && !same(again[k].value, found[k].value) && !(k === 'C11' && found[k].fromRange));
       if (diffK.length) {
         // 두 번 값이 다르면 배율을 한 번 더 바꿔 세 번째로 읽음. 두 값 중 하나가 형식이 깨졌거나 말이 안 되는 값(예: 79.809%, 범위보다 큰 공격력)이고
         // 나머지 하나를 세 번째도 똑같이 읽었을 때만 그 값을 씀(점수를 낮춰 '확인 필요'로 보이게).
@@ -566,7 +580,7 @@
           const pick = sane(k, f) && !sane(k, b) && sane(k, c) && same(c.value, f.value) ? f
             : sane(k, b) && !sane(k, f) && sane(k, c) && same(c.value, b.value) ? b : null;
           if (pick) found[k] = Object.assign({}, pick, { score: Math.min(pick.score, 0.79), voted: true });
-          else { doubt.push(k); delete found[k]; }
+          else { doubt.push(k); cand[k] = [...new Set([f, b, c].filter(x => sane(k, x)).map(x => x.value))]; delete found[k]; }
         }
       }
     }
@@ -574,7 +588,7 @@
     // 셋 중 두 번 같은(형식이 멀쩡한) 값을 씀(점수는 낮춰 '확인 필요'로). 앞자리 '1'이 빠지는 실수(117.02% → 17.02%)를 잡음.
     // 맞는 값이 안 나오면 처음 값 그대로
     if (!small && !opts.noVerify && used) {
-      const lowK = Object.keys(found).filter(k => k !== 'C12' && k !== 'C35' && found[k] && found[k].score < 0.8);
+      const lowK = Object.keys(found).filter(k => k !== 'C12' && k !== 'C35' && found[k] && found[k].score < 0.8 && !(k === 'C11' && found[k].fromRange));
       if (lowK.length) {
         onProgress && onProgress({ tag: 'kor', status: '흐린 칸을 한 번 더 읽는 중', progress: 0 });
         const readAt = async (m) => (await recognize(src, used, null, { scale: pre._scale * m, noVerify: true })).found;
@@ -590,7 +604,7 @@
         }
       }
     }
-    return { rows, allRows, found, atk: found.atk || [], text: r1.data.text, rect: used, auto, pitch, small, doubt };
+    return { rows, allRows, found, atk: found.atk || [], text: r1.data.text, rect: used, auto, pitch, small, doubt, cand };
   }
 
   // 공격력에 마우스를 올리면 뜨는 툴팁: "[물리 공격력 범위] 162558~198673" → 오른쪽(최댓값)
