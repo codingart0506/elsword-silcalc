@@ -1759,13 +1759,24 @@
     const bad = isEmptySetting(inputs) || typeof cp !== 'number' || !(Number(g('C11')) > 0) || !(Number(g('C12')) > 0) || !(Number(g('C13')) > 0);
     if (bad || shared) { card.hidden = true; return; }
     const n = (a) => { const v = Number(inputs[a]); return isFinite(v) ? v : 0; };
-    let r = null;
+    let r = null, sw = null;
     try {
-      const cfg = optCfg();
-      r = await OPT.run((x) => cpWith({ C17: x.crit, C19: x.max, C21: x.boss }), { crit: n('C17'), max: n('C19'), boss: n('C21') },
-        { base: cfg.base, minCrit: (cfg.min ?? 25) / 100, tick: () => new Promise(res => setTimeout(res, 0)), alive: () => my === optSeq });
+      const cfg = optCfg(), cur = { crit: n('C17'), max: n('C19'), boss: n('C21') };
+      const go = (lo) => OPT.run((x) => cpWith({ C17: x.crit, C19: x.max, C21: x.boss }), cur,
+        { base: cfg.base, minCrit: (cfg.min ?? 25) / 100, lo, tick: () => new Promise(res => setTimeout(res, 0)), alive: () => my === optSeq });
+      r = await go();
+      // 하의 스위칭: 실투력은 두 구간(체력 50% 초과 = 지금 바지, 이하 = 갈아입는 바지)을 섞은 값이라, 이하 구간 바지에 크리·극대가 더 붙어 있으면
+      // 초과 구간의 만크·만극을 포기하는 배분이 나올 수 있음. 보통 강배 바지(초과 구간) 기준으로 만크·만극을 맞추니 그걸 지키고 다시 나눔
+      if (r && isFinite(r.cpOpt) && swOn() && my === optSeq) {
+        const nc = capNeed('C17', 'crit'), nm = capNeed('C19', 'max'), lo = { crit: nc || 0, max: nm || 0 };
+        const p = capEval({ C17: r.opt.crit, C19: r.opt.max, C21: r.opt.boss }), lost = [];
+        if (lo.crit && r.opt.crit < lo.crit - 5e-5) lost.push(['만크', '크리', p.crit]);
+        if (lo.max && r.opt.max < lo.max - 5e-5) lost.push(['만극', '극대', p.max]);
+        if (lost.length) { const rc = await go(lo); if (rc) sw = { free: r, rc, lost }; }
+      }
     } catch (e) { console.error(e); }
     if (my !== optSeq) return; // 그사이 값이 바뀜: 새 계산이 그림
+    if (sw && !sw.rc.infeasible && isFinite(sw.rc.cpOpt)) r = sw.rc;
     if (!r || !isFinite(r.cpOpt) || !isFinite(r.gain)) { card.hidden = true; return; }
     card.hidden = false;
     const body = $('#optBody'); body.textContent = '';
@@ -1775,9 +1786,24 @@
         el('td', { class: 'opt-best', text: fmtPct(r.opt[k]) }), el('td', { class: d.c, text: d.t })));
     }
     const gain = $('#optGain'); gain.className = 'opt-gain'; gain.textContent = '';
-    if (r.gain < 0.00005) { gain.textContent = '지금 배분이 이미 최적이에요'; return; }
+    // 하의 스위칭 안내: 강배 바지 기준 만크·만극을 지켰는지, 안 지키면 얼마나 더 오르는지
+    const swNote = () => {
+      if (!sw) return;
+      const jo = (w, a, b) => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? a : b); }; // 받침 따라 조사
+      const names = sw.lost.map(x => x[0]).join('·'), probs = sw.lost.map(x => `${x[1]} 확률 ${fmtPct(Math.max(0, Math.min(1, x[2])))}`).join(', ');
+      const fg = (sw.free.gain * 100).toFixed(2);
+      gain.append(el('small', { class: 'opt-sw', text: sw.rc.infeasible
+        ? `하의 스위칭: 위 배분은 체력 50% 초과 구간(지금 바지)이 ${jo(names, '이', '가')} 아니에요(${probs}). 보뎀을 60%까지 빼도 지금 바지 기준 ${jo(names, '을', '를')} 채울 수 없어요`
+        : `하의 스위칭: 체력 50% 초과 구간(지금 바지) 기준 ${jo(names, '은', '는')} 지키고 나눴어요. ${jo(names, '을', '를')} 포기하면 +${fg}%까지 오르지만 그 구간 ${probs}가 돼요` }));
+    };
+    if (r.gain < 0.00005 && r.gain > -0.00005) { gain.textContent = '지금 배분이 이미 최적이에요'; swNote(); return; }
+    if (r.gain < 0) {
+      gain.append('지금 바지 기준 만크·만극에 맞추면 실투력 ', el('b', { class: 'down', text: '−' + (-r.gain * 100).toFixed(2) + '%' }), el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt));
+      swNote(); return;
+    }
     gain.append('최적으로 바꾸면 실투력 ', el('b', { class: 'up', text: '+' + (r.gain * 100).toFixed(2) + '%' }),
       el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt) + ' ', el('span', { class: 'up', text: '(▲ ' + fmtInt(r.cpOpt - r.cp) + ')' }));
+    swNote();
   }
 
   // ---------- 소켓 배분 최적화 (엑셀 "최적 소켓 배분 계산"): 바꿀 수 있는 소켓 칸을 옵션별로 다시 나눠 실투력이 가장 높은 배분을 찾음 ----------

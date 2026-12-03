@@ -637,6 +637,7 @@ body.view-rank .who, body.view-admin .who { display: none; }
 .opt-table td.up, .opt-table td.down { font-weight: 600; }
 .opt-gain { margin: 14px 0 0; font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .opt-gain.warn { color: #e2780b; font-weight: 600; font-size: 14px; }
+.opt-gain .opt-sw { display: block; margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--mute); }
 .opt-set { margin-top: 14px; font-size: 14px; color: var(--sub); }
 .opt-set summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
 .opt-set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }

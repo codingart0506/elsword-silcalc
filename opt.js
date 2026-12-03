@@ -28,6 +28,9 @@
     const x0 = CI(c0), y0 = MI(m0);
     // 못 옮기는 양: 지금 수치가 그보다 낮으면 지금 수치까지만
     const xMin = Math.min(minCrit, x0), bMin = Math.min(MIN_BOSS, b0);
+    // opts.lo: 스탯창 크리·극대를 이 값 밑으로는 안 내림(하의 스위칭 때 강배 바지 기준 만크·만극 지키기)
+    const lo = opts.lo || {};
+    const xLo = Math.max(xMin, lo.crit > 0 ? CI(Math.min(lo.crit, 1)) + 1e-7 : 0), yLo = lo.max > 0 ? MI(Math.min(lo.max, 1)) + 1e-7 : 0;
     const T = x0 + y0 + H * b0; // 합계(크극 수치로 환산)
     const cp0 = ev({ crit: c0, max: m0, boss: b0 });
     if (!(cp0 > 0)) return null;
@@ -41,13 +44,14 @@
       const r = v > 0 ? v : -Infinity; cache.set(k, r); return r;
     };
     const ok = (x, y) => bossOf(x, y) >= bMin - 1e-9;
+    if (!ok(xLo, yLo)) return { infeasible: true, cur: { crit: c0, max: m0, boss: b0 }, cp: cp0 }; // 보뎀을 다 빼도 그 값까지 못 채움
     const climb = async (x, y) => {
       let v = f(x, y);
       for (const d of STEPS) {
         for (let it = 0; it < 500; it++) {
           let bx = x, by = y, bv = v;
           for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d], [d, -d], [-d, d]]) {
-            const nx = clamp(x + dx, xMin, X_MAX), ny = clamp(y + dy, 0, Y_MAX);
+            const nx = clamp(x + dx, xLo, X_MAX), ny = clamp(y + dy, yLo, Y_MAX);
             if ((nx === x && ny === y) || !ok(nx, ny)) continue;
             const nv = f(nx, ny); if (nv > bv * (1 + 1e-12)) { bv = nv; bx = nx; by = ny; }
           }
@@ -60,8 +64,9 @@
     };
     // 출발점 둘(지금 배분, 고르게 나눈 배분)에서 올라가 더 높은 쪽
     const free = (x0 - xMin) + y0 + H * (b0 - bMin);
-    const a = await climb(x0, y0); if (!a) return null;
-    const b = await climb(Math.min(xMin + free / 3, X_MAX), Math.min(free / 3, Y_MAX)); if (!b) return null;
+    const start = (x, y) => { x = Math.max(x, xLo); y = Math.max(y, yLo); return ok(x, y) ? [x, y] : [xLo, yLo]; };
+    const a = await climb(...start(x0, y0)); if (!a) return null;
+    const b = await climb(...start(Math.min(xMin + free / 3, X_MAX), Math.min(free / 3, Y_MAX))); if (!b) return null;
     const best = b.v > a.v ? b : a;
     const bo = bossOf(best.x, best.y);
     return {
