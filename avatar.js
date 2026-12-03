@@ -386,17 +386,33 @@
     }
     box.append(el('p', { class: 'av-hint', text: `계산기에서 가져온 값: 환경 디버프 ${c.env}, 집결지 ${c.rally}, 파티 크뎀증 ${c.party ? '켬' : '끔'}, 마에스트로 헤일로 ${c.maestro ? '있음' : '없음'}, 초목의 아트마 ${c.atma}, 각인석 크뎀 ${c.imprint}` }));
   }
+  // 보유 목록에 들어가는 아이템: 세트 아바타 + 한벌 아바타(기간제 빼고) + 일반 악세 하의
+  const ownSets = () => A.sets.filter(s => db.fiveSetStats.has(s) || db.setToParts.has(s));
+  const ownItemsOf = (s) => {
+    const items = [];
+    if (db.fiveSetDisplay.has(s)) items.push(db.fiveSetDisplay.get(s));
+    for (const part of (db.setToParts.get(s) || [])) { const d = db.displayBySetPart.get(s + '||' + part); if (d) items.push(d); }
+    return items;
+  };
+  const ownAll = () => ownSets().flatMap(ownItemsOf).concat(Object.keys(SUITS).filter(n => !SUITS[n].limited), Object.keys(BOTTOMS));
+  // 보유 아바타 기본값: '가진 것만으로 추천'을 켜고 전부 체크(기간제 빼고). 없는 것만 끄면 됨
+  // 나중에 새로 들어온 아바타도 체크된 채로 들어감(ownSeen = 지난번에 본 목록). 예전 저장분은 그 뒤 추가된 세트(OWN_NEW)를 새것으로 봄
+  const OWN_NEW = ['아르티피스 프레스토'];
+  function syncOwn() {
+    const all = ownAll();
+    if (st.ownOn === undefined) { st.ownOn = true; st.own = [...all]; st.ownSeen = [...all]; save(); return; }
+    const seen = new Set(Array.isArray(st.ownSeen) ? st.ownSeen : all.filter(d => !OWN_NEW.some(s => ownItemsOf(s).includes(d))));
+    const add = all.filter(d => !seen.has(d));
+    if (!add.length && Array.isArray(st.ownSeen)) return;
+    if (st.own && st.own.length) st.own = [...new Set(st.own.concat(add))];
+    st.ownSeen = [...all]; save();
+  }
   function renderOwn() {
     const box = $('#avOwnBody'); if (!box) return; box.textContent = '';
-    const sets = A.sets.filter(s => db.fiveSetStats.has(s) || db.setToParts.has(s));
-    const itemsOf = (s) => {
-      const items = [];
-      if (db.fiveSetDisplay.has(s)) items.push(db.fiveSetDisplay.get(s));
-      for (const part of (db.setToParts.get(s) || [])) { const d = db.displayBySetPart.get(s + '||' + part); if (d) items.push(d); }
-      return items;
-    };
+    syncOwn();
+    const sets = ownSets(), itemsOf = ownItemsOf;
     // 전체 선택 = 세트 아바타 + 한벌 아바타(기간제 빼고) + 일반 악세 하의. 처음 켜면 이걸로 체크해 두고, 없는 것만 끄게 함
-    const all = sets.flatMap(itemsOf).concat(Object.keys(SUITS).filter(n => !SUITS[n].limited), Object.keys(BOTTOMS));
+    const all = ownAll();
     const on = el('input', { type: 'checkbox' }); on.checked = !!st.ownOn;
     on.onchange = () => { st.ownOn = on.checked; if (on.checked && !(st.own && st.own.length)) st.own = [...all]; save(); result = null; renderOwn(); renderResult(); };
     box.append(el('label', { class: 'av-fix av-own-on' }, on, el('span', { text: '가진 것만으로 추천 (없는 아이템은 체크를 꺼 주세요)' })));
@@ -627,7 +643,7 @@
       const tableBottom = r.best.bottom, top0 = sorted(rv.order[0])[0];
       if (matched && rv.order[0] !== 'opt' && tableBottom && tableBottom !== top0.n) cmpBox.append(el('p', { class: 'av-rival-note tip', text: `위 표의 추천(${tableBottom})은 크리·극대를 맞추기 전 실투력으로 고른 거예요` }));
       box.append(cmpBox);
-    } else if (p.bottom && BOTTOMS[p.bottom] && APP.cpWith) {
+    } else if (p.bottom && BOTTOMS[p.bottom] && APP.cpWith && !p.fixed['하의악세']) { // 하의 악세를 고정했으면 비교 안 띄움(바꿀 생각이 없는 칸)
       const cmp = Object.keys(BOTTOMS).map(n => ({ n, cp: APP.cpWith(bottomOver({}, p.bottom, n)) }));
       if (cmp.every(x => x.cp > 0)) {
         const top = cmp.slice().sort((x, y) => y.cp - x.cp)[0];
