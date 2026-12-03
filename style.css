@@ -650,6 +650,8 @@ body.view-rank .who, body.view-admin .who { display: none; }
 .opt-sw-b .g.up { color: var(--up); } .opt-sw-b .g.down { color: var(--down); }
 .opt-sw-b .s { grid-column: 1 / -1; font-size: 12px; color: var(--mute); line-height: 1.45; }
 .opt-sw-b:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.opt-table th .opt-pants { display: block; font-size: 12px; font-weight: 400; color: var(--mute); }
+.opt-table tr.opt-pair th, .opt-table tr.opt-pair td { border-bottom-style: dashed; }
 .opt-set { margin-top: 14px; font-size: 14px; color: var(--sub); }
 .opt-set summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
 .opt-set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }

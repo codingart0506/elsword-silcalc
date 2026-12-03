@@ -1777,10 +1777,13 @@
           const need = { crit: capNeed('C17', 'crit', low), max: capNeed('C19', 'max', low) }, lo = { crit: need.crit || 0, max: need.max || 0 };
           const miss = (lo.crit && r.opt.crit < lo.crit - 5e-5) || (lo.max && r.opt.max < lo.max - 5e-5);
           const x = miss ? await go(lo) : r;
-          return { k, t, r: x, need, p: x && !x.infeasible && isFinite(x.cpOpt) ? ph(at(x)) : null };
+          const okx = x && !x.infeasible && isFinite(x.cpOpt);
+          return { k, t, r: x, need, p: okx ? ph(at(x)) : null, win: okx ? swWinOf(at(x)) : null };
         };
-        const opts = [await mk('hi', '강배 기준 만크·만극', false), await mk('lo', '역강 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)) }];
-        if (opts.every(o => o.r)) sw = { opts, now: ph({}), need: { hi: opts[0].need, lo: opts[1].need } };
+        const opts = [await mk('hi', '강배 기준 만크·만극', false), await mk('lo', '역강 기준 만크·만극', true), { k: 'free', t: '토탈 최적', r, need: null, p: ph(at(r)), win: swWinOf(at(r)) }];
+        // 만크·만극 선을 각 바지의 스탯창 값으로: 강배 바지는 그대로, 역강 바지는 그 선일 때 역강 바지 스탯창 값
+        const nl = opts[1].need, lw = (c, key, v) => v === null ? null : v === 0 ? 0 : swWinOf({ [c]: v })[key];
+        if (opts.every(o => o.r)) sw = { opts, now: ph({}), winNow: swWinOf({}), need: { hi: opts[0].need, lo: { crit: lw('C17', 'crit', nl.crit), max: lw('C19', 'max', nl.max) } } };
       }
     } catch (e) { console.error(e); }
     if (my !== optSeq) return; // 그사이 값이 바뀜: 새 계산이 그림
@@ -1799,10 +1802,15 @@
     let pick = sw ? (sw.opts.find(o => o.k === cfg.sw && ok(o)) || sw.opts.find(ok)) : null;
     const r = pick ? pick.r : optLast.r;
     const body = $('#optBody'); body.textContent = '';
+    // 하의 스위칭이면 역강 바지로 갈아입었을 때의 스탯창 값도(강배 바지와 다른 칸만). 마법석은 두 바지가 같이 쓰니 소켓 조정은 한 번만
+    const win = pick && pick.win && sw.winNow ? { now: sw.winNow, opt: pick.win } : null;
     for (const [t, k] of [['크리티컬 확률', 'crit'], ['극대화', 'max'], ['보스 데미지', 'boss']]) {
       const d = optDelta(r.change[k]);
-      body.append(el('tr', null, el('th', { scope: 'row', text: t }), el('td', { text: fmtPct(r.cur[k]) }),
+      const two = win && isFinite(win.now[k]) && isFinite(win.opt[k]) && (Math.abs(win.now[k] - r.cur[k]) > 5e-5 || Math.abs(win.opt[k] - r.opt[k]) > 5e-5);
+      body.append(el('tr', two ? { class: 'opt-pair' } : null, el('th', { scope: 'row' }, t, two ? el('small', { class: 'opt-pants', text: '강배 바지' }) : ''), el('td', { text: fmtPct(r.cur[k]) }),
         el('td', { class: 'opt-best', text: fmtPct(r.opt[k]) }), el('td', { class: d.c, text: d.t })));
+      if (two) body.append(el('tr', { class: 'opt-pair2' }, el('th', { scope: 'row' }, t, el('small', { class: 'opt-pants', text: '역강 바지' })), el('td', { text: fmtPct(win.now[k]) }),
+        el('td', { class: 'opt-best', text: fmtPct(win.opt[k]) }), el('td', { class: 'same', text: '' })));
     }
     // 구간별 크리·극대 상태: 만이면 '만크'·'만극', 아니면 실제 확률
     const st = (q) => [q.crit >= 1 - 5e-5 ? '만크' : `크리 ${fmtPct(Math.max(0, q.crit))}`, q.max >= 1 - 5e-5 ? '만극' : `극대 ${fmtPct(Math.max(0, q.max))}`].join('·');
@@ -1812,7 +1820,7 @@
       box.append(el('p', { class: 'opt-sw-h' }, el('b', { text: '하의 스위칭' }), ` 지금: ${both(sw.now)}`));
       // 만크·만극이 되는 스탯창 값(지금 입은 강배 바지 스탯창으로 잰 값). 두 바지의 크리·극대 차이가 여기서 보임
       const nv1 = (v) => v === null ? '불가능' : v === 0 ? '항상 만' : fmtPct(v), nv = (q) => `크리 ${nv1(q.crit)}·극대 ${nv1(q.max)}`;
-      box.append(el('p', { class: 'opt-sw-h' }, `만크·만극 되는 스탯창 값(지금 바지 스탯창 기준): 50% 초과 ${nv(sw.need.hi)} / 50% 이하 ${nv(sw.need.lo)}`));
+      box.append(el('p', { class: 'opt-sw-h' }, `만크·만극 스탯창 값: 강배 바지 ${nv(sw.need.hi)} / 역강 바지 ${nv(sw.need.lo)}`));
       if (!same) {
         const grp = el('div', { class: 'opt-sw-seg', role: 'group', 'aria-label': '만크·만극 맞출 기준' });
         for (const o of sw.opts) {
@@ -2009,6 +2017,13 @@
     // critEnc: 격려 중 크리(시트 C446+C447: 점감 뒤 크리에 C226만큼 곱으로 더함). encOn: 펫의 격려를 쓰는지(C35)
     return { crit: n(444) + n(445) - n(202), critEnc: n(444) * (1 + n(226)) + n(445) - n(202), encOn: simWb.get(CALC, 'C35') === true, max: n(420) * n(421) + n(422), res: n(202) };
   }
+  // 하의 스위칭: 역강 바지로 갈아입었을 때의 스탯창 크리·극대·보뎀(시트 '하의 스위칭 계산' AD14·AD16·AD18 = 지금 스탯창 − 강배 바지 + 역강 바지)
+  function swWinOf(over) {
+    if (!simWb) simWb = new E.Workbook(M);
+    simWb.assign(sheetInputs(Object.assign({}, inputs, over || {})));
+    const n = (c) => { const v = simWb.get(SW_CALC, c); return typeof v === 'number' ? v : NaN; };
+    return { crit: n('AD14'), max: n('AD16'), boss: n('AD18') };
+  }
   // 스탯창 값 x에서 실제 확률이 1 이상이 되는 가장 작은 x(0.01% 단위)
   function capNeed(cell, key, low) {
     const at = (x) => capEval({ [cell]: x }, low)[key];
@@ -2059,8 +2074,6 @@
     for (const r of r0.rows) {
       const low = r.need === null || r.cur < r.need - 5e-5, over = r.need !== null && r.cur > r.need + 5e-5;
       const td = el('td', { class: 'cap-need', text: r.need === null ? `불가능 (최대 ${fmtPct(r.max)})` : fmtPct(r.need) });
-      // 펫 격려를 쓰면 격려 중 만크 값도 작게
-      if (r.needEnc !== undefined && r.needEnc !== r.need) td.append(el('small', { class: 'cap-enc', text: r.needEnc === null ? '격려 중에도 불가능' : `격려 중 ${fmtPct(r.needEnc)}` }));
       tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), td, el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(r.cur) })));
     }
     body.append(tb);
