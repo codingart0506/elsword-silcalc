@@ -2053,15 +2053,15 @@
   function drawCap() {
     const body = $('#capBody'); if (!body) return; body.textContent = '';
     const r0 = capRes; if (!r0 || r0.key !== store.current) return;
-    // 현재 스탯과 그 캐릭터의 만크·만극 스탯창 값만. 현재가 모자라면 빨강, 넘치면 파랑
-    const tb = el('table', { class: 'opt-table cap-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '항목' })), el('th', { scope: 'col', text: '현재 스탯' }), el('th', { scope: 'col', text: '만크·만극' }))));
+    // 그 캐릭터의 만크·만극 스탯창 값과 현재 스탯(오른쪽)만. 현재가 모자라면 빨강, 넘치면 파랑
+    const tb = el('table', { class: 'opt-table cap-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '항목' })), el('th', { scope: 'col', text: '만크·만극' }), el('th', { scope: 'col', text: '현재 스탯' }))));
     const tbody = el('tbody'); tb.append(tbody);
     for (const r of r0.rows) {
       const low = r.need === null || r.cur < r.need - 5e-5, over = r.need !== null && r.cur > r.need + 5e-5;
       const td = el('td', { class: 'cap-need', text: r.need === null ? `불가능 (최대 ${fmtPct(r.max)})` : fmtPct(r.need) });
       // 펫 격려를 쓰면 격려 중 만크 값도 작게
       if (r.needEnc !== undefined && r.needEnc !== r.need) td.append(el('small', { class: 'cap-enc', text: r.needEnc === null ? '격려 중에도 불가능' : `격려 중 ${fmtPct(r.needEnc)}` }));
-      tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(r.cur) }), td));
+      tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), td, el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(r.cur) })));
     }
     body.append(tb);
     body.append(el('p', { class: 'opt-hint', text: `필드 크리 저항 ${fmtPct(r0.res, 0)} 포함` }));
