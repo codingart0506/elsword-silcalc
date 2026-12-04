@@ -205,39 +205,57 @@
     if (!cand) cand = byBg.length ? [byBg[0].k] : null;
     else if (cand.length > 1 && byBg.length) cand = [byBg.find(x => cand.includes(x.k)).k];
     if (!cand) return { ok: false, why: '캐릭터를 알 수 없어요' };
-    const k = cand[0];
-    const lib = (await loadChar(k)).map(e => Object.assign({}, e, { fb: e.fb || (e.fb = b64(e.f)) }));
-    const found = {}, detail = [];
-    const pieces = {};
-    for (const b of boxes) {
-      const pool = lib.filter(e => b.kind === 'acc' ? e.k === 'acc' : b.kind === 'wep' ? e.k === 'wep' : (e.k === 'av' && e.p === b.piece));
-      if (!pool.length) continue;
+    // 칸마다 찾을 위치들의 특징을 먼저 구해 둠(캐릭터를 바꿔 맞춰 볼 때 다시 안 구하게)
+    const boxF = boxes.map(b => {
       const ins = Math.max(1, Math.round(b.s * 0.05)), st = Math.max(1, Math.round(b.s / 40));
       // 아바타·무기 칸은 초록 격자에서 멀리 떨어져 있어서(1920x1080이 아닌 화면에선 몇 픽셀 어긋남) 더 넓게 찾음
       const R = b.kind === 'acc' ? Math.max(st, Math.round(b.s / 18)) : Math.max(2, Math.round(b.s / 16)), stp = 1;
-      const byName = {}, byNameL = {};
+      const feats = [];
       for (let dy = -R; dy <= R; dy += stp) for (let dx = -R; dx <= R; dx += stp) {
         const x = b.x + ins + dx, y = b.y + ins + dy, s = b.s - 2 * ins;
         if (x < 0 || y < 0 || x + s > canvas.width || y + s > canvas.height) continue;
-        const f = feat(canvas, x, y, s);
-        for (const e of pool) {
+        feats.push(feat(canvas, x, y, s));
+      }
+      return { b, feats };
+    });
+    // 캐릭터 k의 아이콘으로 칸들을 맞춰 봄
+    const matchWith = async (k) => {
+      const lib = (await loadChar(k)).map(e => Object.assign({}, e, { fb: e.fb || (e.fb = b64(e.f)) }));
+      const found = {}, detail = [], pieces = {};
+      for (const { b, feats } of boxF) {
+        const pool = lib.filter(e => b.kind === 'acc' ? e.k === 'acc' : b.kind === 'wep' ? e.k === 'wep' : (e.k === 'av' && e.p === b.piece));
+        if (!pool.length) continue;
+        const byName = {}, byNameL = {};
+        for (const f of feats) for (const e of pool) {
           const d = dist(f, e.fb); if (!(e.n in byName) || d < byName[e.n].d) byName[e.n] = { d, e };
           const dl = distM(f, e.fb, MASK_LOCK); if (!(e.n in byNameL) || dl < byNameL[e.n].d) byNameL[e.n] = { d: dl, e };
         }
+        // 충분히 가깝거나, 조금 멀어도 2등과 차이가 아주 크면 인정(염색·별 표시·화질 차이로 거리가 조금 커지는 경우)
+        const judge = (m) => { const r = Object.values(m).sort((a, b2) => a.d - b2.d); if (!r.length) return null; const best = r[0], second = r[1] ? r[1].d : Infinity; return { best, gap: second - best.d, ok: (best.d <= MATCH && second - best.d >= 3) || (best.d <= 18 && second - best.d >= 8) }; };
+        let jd = judge(byName); if (!jd) continue;
+        if (!jd.ok) { const jl = judge(byNameL); if (jl && jl.ok) jd = Object.assign(jl, { locked: true }); }
+        const best = jd.best, ok = jd.ok;
+        detail.push({ part: b.part, piece: b.piece, name: best.e.n, d: best.d, gap: jd.gap, ok, locked: !!jd.locked });
+        if (!ok) continue;
+        if (b.kind === 'av') { pieces[best.e.d] = (pieces[best.e.d] || 0) + 1; continue; }
+        if (b.part === best.e.p || b.kind === 'wep') found[b.part] = { d: best.e.d, n: best.e.n, known: optionsOf(b.part).includes(best.e.d) };
       }
-      // 충분히 가깝거나, 조금 멀어도 2등과 차이가 아주 크면 인정(염색·별 표시·화질 차이로 거리가 조금 커지는 경우)
-      const judge = (m) => { const r = Object.values(m).sort((a, b2) => a.d - b2.d); if (!r.length) return null; const best = r[0], second = r[1] ? r[1].d : Infinity; return { best, gap: second - best.d, ok: (best.d <= MATCH && second - best.d >= 3) || (best.d <= 18 && second - best.d >= 8) }; };
-      let jd = judge(byName); if (!jd) continue;
-      if (!jd.ok) { const jl = judge(byNameL); if (jl && jl.ok) jd = Object.assign(jl, { locked: true }); }
-      const best = jd.best, ok = jd.ok;
-      detail.push({ part: b.part, piece: b.piece, name: best.e.n, d: best.d, gap: jd.gap, ok, locked: !!jd.locked });
-      if (!ok) continue;
-      if (b.kind === 'av') { pieces[best.e.d] = (pieces[best.e.d] || 0) + 1; continue; }
-      if (b.part === best.e.p || b.kind === 'wep') found[b.part] = { d: best.e.d, n: best.e.n, known: optionsOf(b.part).includes(best.e.d) };
+      // 5셋: 다섯 부위 중 셋 이상 같은 세트면 그 세트
+      const top5 = Object.entries(pieces).sort((a, b) => b[1] - a[1])[0];
+      if (top5 && top5[1] >= 3) found['아바타5셋'] = { d: top5[0], n: top5[0], known: optionsOf('아바타5셋').includes(top5[0]), pieces: top5[1] };
+      return { k, found, detail, okN: detail.filter(d => d.ok).length };
+    };
+    let M = await matchWith(cand[0]);
+    // 맞은 칸이 적으면 캐릭터를 잘못 골랐을 수 있음(전직 초상화 견본이 없는 키림이 다른 전직으로 읽힐 때 등):
+    // 키림과 배경색이 가까운 캐릭터 몇으로도 맞춰 보고, 훨씬 많이 맞는 쪽으로 바꿈
+    if (M.okN < 5) {
+      const KIRIM = A.charNames.indexOf('키림');
+      const alt = [...new Set([KIRIM].concat(byBg.slice(0, 3).map(x => x.k)))].filter(x => x >= 0 && x !== M.k);
+      for (const k2 of alt) {
+        try { const M2 = await matchWith(k2); if (M2.okN >= Math.max(M.okN + 3, 4)) M = M2; } catch (e) { console.warn(e); }
+      }
     }
-    // 5셋: 다섯 부위 중 셋 이상 같은 세트면 그 세트
-    const top5 = Object.entries(pieces).sort((a, b) => b[1] - a[1])[0];
-    if (top5 && top5[1] >= 3) found['아바타5셋'] = { d: top5[0], n: top5[0], known: optionsOf('아바타5셋').includes(top5[0]), pieces: top5[1] };
+    const k = M.k, found = M.found, detail = M.detail;
     // 방어구 종류(계산기 장비 칸)·한벌 아바타
     let armor = null;
     try {
