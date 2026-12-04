@@ -417,7 +417,8 @@
     let candHit = 0; // 읽을 때마다 값이 달랐는데 그중 하나가 올린 값과 같은 칸 수
     for (const f of O.FIELDS) {
       const c = f.cell; if (!c || c === 'C35') continue; // 동작속도는 계산에 안 씀
-      const pct = f.kind === 'pct', up = num(inp[c]);
+      // % 칸을 비워 두고 올렸으면 0으로 봄(계산기도 빈 칸을 0으로 계산함). 공격력·범위 최댓값은 빈 칸 그대로
+      const pct = f.kind === 'pct', up0 = num(inp[c]), up = up0 == null && pct ? 0 : up0;
       let r = res[c], name = names.get(c) || (c === 'C11' ? '공격력' : c === 'C12' ? '극대화 범위 최댓값' : f.names[0]) || c;
       // 공격력은 전직에 맞는 줄(물리/마법)만 비교. 그 줄을 못 읽었으면 못 읽은 항목으로
       if (c === 'C11' && atkT && res.atk) { r = res.atk[atkT] || null; name = `${atkT} 공격력`; }

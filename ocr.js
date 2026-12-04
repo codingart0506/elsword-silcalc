@@ -181,7 +181,8 @@
         const label = (pending + p.label);
         const mf = matchField(label);
         // 숫자 바로 앞에 %가 붙어 있으면(커서가 숫자를 가려 '6'을 '%'로 읽는 등) 그 값은 믿지 않음
-        items.push({ p, mf, label, bad: /[%％]\s*$/.test(p.label) });
+        // '159781~195740'처럼 범위로 읽힌 숫자는 스탯 값이 아님(공격력 범위 창이 옆 칸 줄과 겹쳐 '물리 공격력 159781~195740'로 읽히는 등)
+        items.push({ p, mf, label, bad: /[%％]\s*$/.test(p.label) || p.rangeMax != null });
         if (mf) pending = '';
         else {
           // 숫자가 라벨 일부였을 수 있음(예: 오인식) → 다음 숫자 라벨에 이어붙임
@@ -201,6 +202,8 @@
         a.p = Object.assign({}, b.p, { raw: useJoin ? joined : b.p.raw });
         a.fixed = true; b.bad = true;
       }
+      // % 칸 값은 늘 'xx.xx%'로 찍힘: %도 소수점도 없는 한두 자리 숫자만 남았으면(가려진 칸의 잡티 '적응력 . 1 예 …') 값으로 안 씀
+      for (const it of items) if (!it.fixed && !it.p.pct && /^\d{1,2}$/.test(it.p.raw) && (!it.mf || it.mf.field.kind === 'pct')) it.bad = true;
       const cellOf = (it) => it.mf ? it.mf.field.cell : null;
       const baseScore = (it) => { const f = it.mf.field; let sc = it.mf.score * (0.5 + conf / 200); if (f.kind === 'pct' && !it.p.pct) sc *= 0.85; if (it.fixed) sc *= 0.9; return sc; };
       const take = (it, cell, sc, how) => { it.as = cell; it.sc = sc; it.how = how; };
@@ -528,8 +531,9 @@
         // 범위 쪽(물리/마법) 공격력을 못 찾았는데, 공격력 이름이 마우스 커서에 가려 깨진 경우('마 법 공 2 놀 152157'):
         // 같은 줄에서 '마법'/'물리' 바로 뒤(12글자 안)에 오는 큰 정수가 범위와 맞으면 그 값을 씀('확인 필요'로)
         if (!mine && !(found.C11 && found.C11.kind === rk && fit(found.C11.value))) {
-          const re = new RegExp((rk === '마법' ? '마\\s*법' : '물\\s*리') + '[^%]{0,12}?(?<![\\d.,])(\\d{4,7})(?![\\d.,%])');
+          const re = new RegExp((rk === '마법' ? '마\\s*법' : '물\\s*리') + '[^%~∼〜]{0,12}?(?<![\\d.,~∼〜])(\\d{4,7})(?!\\s*[\\d.,%~∼〜\\-–])');
           for (const row of rows) {
+            if (/범\s*위/.test(String(row.text))) continue; // 공격력 범위 창 줄은 빼고
             const m = re.exec(String(row.text)); if (!m) continue;
             const v = Number(m[1]);
             if (!fit(v) || v > rng.value) continue;
