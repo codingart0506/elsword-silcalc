@@ -568,6 +568,9 @@
     document.body.classList.toggle('view-admin', v === 'admin');
     document.body.classList.toggle('view-avatar', v === 'avatar');
     document.body.classList.toggle('view-optchg', v === 'optchg');
+    document.body.classList.toggle('view-sock', v === 'sock');
+    if ($('#skView')) $('#skView').hidden = v !== 'sock';
+    if (v === 'sock' && window.SilSock && window.SilSock.show) window.SilSock.show();
     if ($('#ocView')) $('#ocView').hidden = v !== 'optchg';
     if (v === 'optchg' && window.SilOptChg && window.SilOptChg.show) window.SilOptChg.show();
     $('#rankView').hidden = v !== 'rank';

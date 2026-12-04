@@ -794,8 +794,8 @@ const CLASS_TIER = {"나이트 엠퍼러":2.0,"룬 마스터":1.0,"임모탈":1.
     const v = document.getElementById('ocView'); if (!v) return;
     document.body.classList.toggle('view-optchg', on); v.hidden = !on;
     if (on) {
-      document.body.classList.remove('view-avatar', 'view-rank', 'view-admin');
-      for (const id of ['avView', 'rankView', 'adminView']) { const x = document.getElementById(id); if (x) x.hidden = true; }
+      document.body.classList.remove('view-avatar', 'view-rank', 'view-admin', 'view-sock');
+      for (const id of ['avView', 'rankView', 'adminView', 'skView']) { const x = document.getElementById(id); if (x) x.hidden = true; }
       for (const b of document.querySelectorAll('#views button[data-view]')) b.setAttribute('aria-current', b.dataset.view === 'optchg' ? 'page' : 'false');
       api.show(); window.scrollTo(0, 0);
     }

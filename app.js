@@ -1676,6 +1676,9 @@
       if (c === 'C19') return r(SOCK_MW(SOCK_MI(w) + d));
       return r(w + d);
     },
+    // 스탯창 값 → 점감 전 원래 수치(크리·극대만 바뀜). 소켓 탭이 지금 소켓을 빼 볼 때 씀
+    rawOf: (c, w) => c === 'C17' ? SOCK_CI(Number(w) || 0) : c === 'C19' ? SOCK_MI(Number(w) || 0) : (Number(w) || 0),
+    swOn: () => swOn(),
     optionsOf: (a) => (optionsOf(a) || []).slice(),
     // 직업별 쿨감 상한(%): 시트 '직업·패시브' 쿨감 상한(젬블리스 24%, 나머지 35%)
     // 패시브형 공격력(시트 C406 = '교체 변동값' C54): 아바타 고정 공격력을 스탯창 공격력으로 바꿀 때 곱함
@@ -1694,16 +1697,14 @@
     // 랭킹에 못 올리는 버프(피시방·에너지드링크·지애)를 켰으면 그 이름들
     // 이벤트 버프(펀치킹·할로윈 등 기간 한정)도 '미적용'이 아니면 못 올림
     // 고급 설정의 추피 보정·가동률 DPS 전환도 랭킹에는 못 올림
-    // 소켓 배분 최적화를 다른 세팅에서 돌림(계산기 탭에 바꿀 수 있는 소켓 칸을 넣었을 때만)
+    // 크리·극대를 목표에 맞춰 힘트마와 바꿈(소켓 탭에서 소켓을 골랐으면 그 칸 수 안에서만)
     sockMatch: (extra, tgt) => sockMatch(extra || {}, tgt || {}),
-    // 아바타 추천에서 크리·극대 마법석을 힘트마와 바꿔 볼 때: 마법석 한 칸 수치, 소켓 칸 수(넣었으면), 지금 크리·극대의 원래 수치(점감 전, %)
+    // 아바타 추천에서 크리·극대 마법석을 힘트마와 바꿔 볼 때: 마법석 한 칸 수치, 소켓 칸 수(골랐으면), 지금 크리·극대의 원래 수치(점감 전, %)
     sockInfo: () => {
-      const cfg = sockCfg(), v = (k) => Number(cfg.v[k] ?? (SOCK.find(o => o.k === k) || {}).v) || 0;
-      const counted = SOCK.some(o => Number(cfg.n[o.k]) > 0), n = (k) => Math.max(0, Math.round(Number(cfg.n[k]) || 0));
-      return { v: { crit: v('crit'), max: v('max'), boss: v('boss'), boss2: v('boss2') }, counted, n: counted ? { crit: n('crit'), max: n('max'), boss: n('boss'), boss2: n('boss2') } : null,
+      const SD = sockData(), u = SD.units;
+      return { v: Object.assign({}, SD.v), counted: !!u, n: u ? { crit: u.crit, max: u.max, boss: u.boss, boss2: u.boss2 } : null,
         rawC: SOCK_CI(Number(g('C17')) || 0) * 100, rawM: SOCK_MI(Number(g('C19')) || 0) * 100 };
     },
-    sockSolve: (extra, opt) => { const r = sockSolve(extra || {}, opt); return r && !r.err ? { cp: r.cp, now: r.now, best: r.best.slice(), cur: r.cur.slice(), N: r.N, over: Object.assign({}, extra || {}, r.over), names: SOCK.map(o => o.t), critOk: r.critOk } : null; },
     rankBuffs: () => Object.keys(EXTRA_BUFF).filter(a => inputs[a] === true).map(a => EXTRA_BUFF[a])
       .concat((inputs.J22 ?? '미적용') !== '미적용' ? [`이벤트 버프(${inputs.J22})`] : [])
       .concat(inputs.A_E4 === true ? ['추피 보정'] : [], inputs.A_H4 === true ? ['가동률 DPS 전환'] : [], inputs.A_K4 === true ? ['쿨타임 감소 상한'] : [], swOn() ? ['하의 스위칭'] : []),
@@ -1845,97 +1846,24 @@
       el('br'), fmtInt(r.cp) + ' → ' + fmtInt(r.cpOpt) + ' ', el('span', { class: up ? 'up' : 'down', text: (up ? '(▲ ' : '(▼ ') + fmtInt(Math.abs(r.cpOpt - r.cp)) + ')' }));
   }
 
-  // ---------- 소켓 배분 최적화 (엑셀 "최적 소켓 배분 계산"): 바꿀 수 있는 소켓 칸을 옵션별로 다시 나눠 실투력이 가장 높은 배분을 찾음 ----------
-  // 유강강초(유연·강인·강렬·초월 스킬 데미지)는 실투력에 들어가는 강렬·초월 스킬 데미지에 둘 다 반영
-  const SOCK = [
-    { k: 'crit', t: '크리티컬', cells: ['C17'], v: 6 }, { k: 'max', t: '극대화', cells: ['C19'], v: 6 }, { k: 'boss', t: '보스 데미지 (힘트마)', cells: ['C21'], v: 3 },
-    { k: 'boss2', t: '보스 데미지 (사냥석)', cells: ['C21'], v: 2.5 },
-    { k: 'all', t: '모든 스킬 데미지', cells: ['C33'], v: 2 }, { k: 'brv', t: '초월 스킬 데미지', cells: ['C30'], v: 2.5 }, { k: 'str', t: '강렬 스킬 데미지', cells: ['C29'], v: 2.5 },
-    { k: 'both', t: '유강강초', cells: ['C29', 'C30'], v: 2 },
-  ];
+  // ---------- 마법석 한 칸 수치·칸 수: 소켓 탭(sockopt.js, 시트 '소켓 최적화')에서 정한 값 ----------
+  // v: 방어구 한 칸 마법석 수치(%), units: 소켓 탭에서 고른 소켓의 지금 옵션별 칸 수(방어구 기준, 안 골랐으면 null)
+  const SOCK_NAME = { crit: '크리티컬', max: '극대화', boss: '보스 데미지 (힘트마)', boss2: '보스 데미지 (사냥석)' };
+  function sockData() {
+    const S = window.SilSock && window.SilSock.info ? window.SilSock.info() : null;
+    return S || { v: { crit: 6, max: 6, boss: 3, boss2: 2.5 }, units: null };
+  }
   // 스탯창 ↔ 원래 수치 (크리: <계산기> Q38·Q39, 극대: V27·V28. 스탯창 쪽은 100%에서 자르지 않음)
   const SOCK_CI = w => w >= .86 ? (w - .86) * 2.5 + 1.05 : w >= .68 ? (w - .68) * 5 / 3 + .75 : w >= .4 ? (w - .4) * 1.25 + .4 : w;
   const SOCK_CW = x => x <= .4 ? x : x <= .75 ? (x - .4) * .8 + .4 : x <= 1.05 ? (x - .75) * .6 + .68 : (x - 1.05) * .4 + .86;
   const SOCK_MI = w => w < .4 ? w : w < .7 ? (w - .4) * 4 / 3 + .4 : w < .9 ? (w - .7) * 2 + .8 : (w - .9) * 4 + 1.2;
   const SOCK_MW = x => x < .4 ? x : x < .8 ? (x - .4) * .75 + .4 : x < 1.2 ? (x - .8) * .5 + .7 : (x - 1.2) * .25 + .9;
-  function sockCfg() {
-    store.sock = store.sock || {};
-    const c = store.sock[store.current] = store.sock[store.current] || { v: {}, n: {} };
-    return c;
-  }
-  let sockRes = null;
-  function wireSock() {
-    if (!$('#sockCard')) return;
-    $('#btnSock').onclick = () => {
-      const b = $('#btnSock'); b.disabled = true; b.textContent = '계산 중…';
-      setTimeout(() => { try { sockRes = Object.assign(runSock(), { key: store.current }); } catch (e) { console.error(e); sockRes = { err: '계산하다 문제가 생겼어요' }; } b.disabled = false; b.textContent = '최적 배분 계산하기'; renderSock(); }, 30);
-    };
-  }
-  function runSock() { return sockSolve(null); }
-  // extra: 다른 세팅(아바타 추천의 하의 악세 비교 등)을 계산기 칸에 덮어쓴 값. 그 세팅에서 소켓을 다시 나눔
-  // opt.critMin: 크리를 이 값(스탯창 크리)에 맞춰 놓고 비교할 때. 크리 칸은 거기 닿는 가장 적은 칸 수로 묶고 나머지 칸만 나눔
-  function sockSolve(extra, opt) {
-    const cfg = sockCfg(), val = SOCK.map(o => Number(cfg.v[o.k] ?? o.v) || 0), cur = SOCK.map(o => Math.max(0, Math.round(Number(cfg.n[o.k]) || 0)));
-    const src = Object.assign({}, inputs, extra || {});
-    const N = cur.reduce((a, b) => a + b, 0);
-    if (!N) return { err: '바꿀 수 있는 소켓 칸 수를 먼저 넣어 주세요' };
-    // 지금 소켓을 뺀 값에서 시작. 크리·극대는 스탯창 값이 감소 효율을 거친 값이라 원래 수치로 바꿔서 더하고 다시 스탯창 값으로 돌림(시트 Q38·V27과 같은 식)
-    const RAW = { C17: [SOCK_CI, SOCK_CW], C19: [SOCK_MI, SOCK_MW] };
-    const base = {};
-    SOCK.forEach((o, i) => { for (const c of o.cells) { const v0 = Number(src[c]) || 0; base[c] = (base[c] ?? (RAW[c] ? RAW[c][0](v0) : v0)) - cur[i] * val[i] / 100; } });
-    const over = (alloc) => {
-      const o = Object.assign({}, base);
-      SOCK.forEach((s, i) => { for (const c of s.cells) o[c] += alloc[i] * val[i] / 100; });
-      for (const c in o) o[c] = Math.round((RAW[c] ? RAW[c][1](Math.max(0, o[c])) : Math.max(0, o[c])) * 1e6) / 1e6;
-      return o;
-    };
-    const memo = new Map(), cpOf = (alloc) => { const k = alloc.join(','); if (!memo.has(k)) memo.set(k, cpWith(extra ? Object.assign({}, extra, over(alloc)) : over(alloc))); return memo.get(k); };
-    const now = cpOf(cur);
-    const CI = SOCK.findIndex(o => o.k === 'crit');
-    let lock = -1, critOk = true;
-    if (opt && opt.critMin > 0 && CI >= 0 && val[CI] > 0) {
-      const critAt = (k) => SOCK_CW(Math.max(0, base.C17 + k * val[CI] / 100));
-      lock = 0; while (lock < N && critAt(lock) < opt.critMin - 1e-4) lock++;
-      critOk = critAt(lock) >= opt.critMin - 1e-4;
-    }
-    const free = (i) => i !== CI || lock < 0;
-    // 사냥석(보뎀 2.5): 지금 칸 수보다 늘리지 않음. 힘트마는 보뎀 칸 전체가 늘어난 만큼만 더함(사냥석을 힘트마로 바꾸는 건 업그레이드라 배분에서 안 셈)
-    const BI = SOCK.findIndex(o => o.k === 'boss'), HI = SOCK.findIndex(o => o.k === 'boss2');
-    const okA = (t) => HI < 0 || BI < 0 || (t[HI] <= cur[HI] && t[BI] <= cur[BI] + Math.max(0, t[BI] + t[HI] - cur[BI] - cur[HI]));
-    // 한 칸씩 가장 많이 오르는 옵션에 넣고(탐욕), 한 칸 옮기기로 더 오르는 게 없을 때까지 다듬음
-    let a = SOCK.map(() => 0);
-    if (lock >= 0) a[CI] = lock;
-    for (let s = a.reduce((x, y) => x + y, 0); s < N; s++) {
-      let bi = -1, bv = -Infinity;
-      SOCK.forEach((o, i) => { if (!val[i] || !free(i)) return; const t = a.slice(); t[i]++; if (!okA(t)) return; const v = cpOf(t); if (v > bv) { bv = v; bi = i; } });
-      if (bi < 0) break;
-      a[bi]++;
-    }
-    const polish = (start) => {
-      let x = start.slice(), xv = cpOf(x), moved = true;
-      while (moved) {
-        moved = false;
-        for (let i = 0; i < SOCK.length; i++) for (let j = 0; j < SOCK.length; j++) {
-          if (i === j || !x[i] || !val[j] || !free(i) || !free(j)) continue;
-          for (const d of [1, 2]) {
-            if (x[i] < d) continue;
-            const t = x.slice(); t[i] -= d; t[j] += d; if (!okA(t)) continue; const v = cpOf(t);
-            if (v > xv + 1e-6) { x = t; xv = v; moved = true; }
-          }
-        }
-      }
-      return [x, xv];
-    };
-    let [best, bestV] = polish(a);
-    if (lock < 0) { const [b2, v2] = polish(cur); if (v2 > bestV) { best = b2; bestV = v2; } }
-    return { cur, best, now, cp: bestV, N, evals: memo.size, over: over(best), critOk };
-  }
   // 크리·극대화를 목표값에 맞추기: 모자라면 힘트마(보스 데미지 마법석)를 빼고 그 옵션 마법석을 넣고, 넘치면 그만큼 힘트마로 되돌림.
-  // 보통 크리·극대가 모자랄 때 힘트마를 빼서 맞추니 그 방식대로 잼. 소켓 배분 최적화에 칸 수를 넣었으면 그 칸 수 안에서만 바꿈
+  // 보통 크리·극대가 모자랄 때 힘트마를 빼서 맞추니 그 방식대로 잼. 소켓 탭에서 소켓을 골랐으면 그 칸 수 안에서만 바꿈
   // tgt.mode: 'ceil'(기본) = 지금 값 이상이 되게 / 'near' = 지금 값에 가장 가깝게(조금 모자라도 되고, 같으면 덜 바꿈)
   function sockMatch(extra, tgt) {
-    const cfg = sockCfg(), val = (k) => Number(cfg.v[k] ?? (SOCK.find(o => o.k === k) || {}).v) || 0;
-    const counted = SOCK.some(o => Number(cfg.n[o.k]) > 0), have = (k) => counted ? Math.max(0, Math.round(Number(cfg.n[k]) || 0)) : Infinity;
+    const SD = sockData(), val = (k) => Number(SD.v[k]) || 0;
+    const counted = !!SD.units, have = (k) => counted ? Math.max(0, Math.round(Number(SD.units[k]) || 0)) : Infinity;
     const src = Object.assign({}, inputs, extra || {}), o = Object.assign({}, extra || {});
     // 옵션마다 맞추는 방식: ceil = 기준 이상 / near = 기준에 가장 가깝게 / floor = 기준보다 마법석 한 칸만큼 모자라게
     const r6 = (x) => Math.round(x * 1e6) / 1e6, bStep = val('boss') / 100, hStep = val('boss2') / 100;
@@ -1966,46 +1894,21 @@
         const at = (m) => { const t = Object.assign({}, o, { [c]: r6(win(m)), C21: r6(Math.max(0, boss - drop(m))) }); return cpWith(t); };
         let bn = n, bv = at(n);
         for (let m = n - 1; m >= 0; m--) { const v = at(m); if (v > bv + 1e-6) { bv = v; bn = m; } }
-        if (bn < n) skip = { k, t: (SOCK.find(x => x.k === k) || {}).t || k, need: n, used: bn, T, at: win(bn), cpFill: at(n), cpKeep: bv };
+        if (bn < n) skip = { k, t: SOCK_NAME[k] || k, need: n, used: bn, T, at: win(bn), cpFill: at(n), cpKeep: bv };
         n = bn;
       }
       if (win(n) < T - 1e-4 && md === 'ceil') short = true;
       boss -= drop(n);
       if (n > 0) { bossLeft -= n; h2Left -= Math.min(n, h2Left); }
-      if (n) moves.push({ k, t: (SOCK.find(x => x.k === k) || {}).t || k, n });
+      if (n) moves.push({ k, t: SOCK_NAME[k] || k, n });
       o[c] = r6(win(n));
     }
     o.C21 = r6(Math.max(0, boss));
     return { over: o, cp: cpWith(o), moves, short, counted, skip };
   }
-  function renderSock() {
-    const card = $('#sockCard'); if (!card) return;
-    const bad = isEmptySetting(inputs) || !(Number(g('C11')) > 0) || !(Number(g('C12')) > 0) || !(Number(g('C13')) > 0) || typeof cpOf(wb) !== 'number';
-    card.hidden = bad || !!shared; if (card.hidden) return;
-    const cfg = sockCfg(), body = $('#sockBody'); body.textContent = '';
-    const res = sockRes && !sockRes.err && sockRes.key === store.current ? sockRes : null;
-    SOCK.forEach((o, i) => {
-      const vIn = el('input', { type: 'text', inputmode: 'decimal', class: 'num', value: String(cfg.v[o.k] ?? o.v), 'aria-label': o.t + ' 한 칸 수치' });
-      vIn.onchange = () => { const v = Number(String(vIn.value).replace(',', '.')); cfg.v[o.k] = isFinite(v) && v >= 0 ? v : o.v; vIn.value = cfg.v[o.k]; persist(); sockRes = null; renderSock(); };
-      const nIn = el('input', { type: 'text', inputmode: 'numeric', class: 'num', value: String(cfg.n[o.k] || 0), 'aria-label': o.t + ' 지금 칸 수' });
-      nIn.onchange = () => { const v = Math.max(0, Math.round(Number(nIn.value) || 0)); cfg.n[o.k] = v; nIn.value = v; persist(); sockRes = null; renderSock(); };
-      const best = res ? res.best[i] : null, d = res ? best - res.cur[i] : 0;
-      body.append(el('tr', null, el('th', { scope: 'row', text: o.t }),
-        el('td', null, el('span', { class: 'sock-in' }, vIn, el('span', { text: '%' }))),
-        el('td', null, el('span', { class: 'sock-in' }, nIn, el('span', { text: '칸' }))),
-        el('td', { class: res ? (d > 0 ? 'up' : d < 0 ? 'down' : 'same') : 'same', text: res ? `${best}칸${d ? ` (${d > 0 ? '+' : '−'}${Math.abs(d)})` : ''}` : '-' })));
-    });
-    const gain = $('#sockGain'); gain.textContent = ''; gain.className = 'opt-gain';
-    if (sockRes && sockRes.err) { gain.className = 'opt-gain warn'; gain.textContent = sockRes.err; return; }
-    if (!res) return;
-    if (res.cp - res.now < 1) { gain.textContent = '지금 배분이 이미 가장 좋아요'; return; }
-    gain.append('최적으로 바꾸면 실투력 ', el('b', { text: fmtInt(res.now) }), ' → ', el('b', { class: 'up', text: fmtInt(res.cp) }), ` (+${((res.cp / res.now - 1) * 100).toFixed(2)}%)`);
-  }
-  hooks.push(() => { if (sockRes && sockRes.key !== store.current) sockRes = null; renderSock(); });
-
   // ---------- 만크·만극 계산: 크리티컬·극대화가 실제로 100%(만)인지, 모자라거나 넘친 게 얼마인지 ----------
   // 실제 확률은 시트 그대로: 크리 = MIN(1, 점감 뒤 크리 × 곱 배율 + 최종 가산 − 필드 크리 저항)(C446, 격려 전), 극대 = MIN(1, …)(C423)
-  // 만까지 필요한 스탯창 값은 스탯창 크리(C17)·극대(C19)를 바꿔 가며 찾음. 마법석 칸 수는 소켓 배분 최적화의 한 칸 수치로 셈
+  // 만까지 필요한 스탯창 값은 스탯창 크리(C17)·극대(C19)를 바꿔 가며 찾음. 마법석 칸 수는 소켓 탭의 마법석 기준 수치로 셈
   let capSeq = 0, capT = 0, capRes = null;
   // low: 하의 스위칭의 체력 50% 이하 구간(갈아입는 바지). 시트 '하의 스위칭 계산' AD열이 '현재·교체 후 계산' C열과 같은 줄로 그 구간을 계산함
   const SW_CALC = '하의 스위칭 계산';
@@ -2035,7 +1938,7 @@
     return Math.ceil(hi * 1e4 - 1e-6) / 1e4;
   }
   function capCalc() {
-    const cfg = sockCfg(), sv = (k) => Number(cfg.v[k] ?? (SOCK.find(o => o.k === k) || {}).v) || 0;
+    const SD = sockData(), sv = (k) => Number(SD.v[k]) || 0;
     const now = capEval({});
     const rows = [];
     for (const [cell, key, toRaw, toWin, sk, name, cap] of [['C17', 'crit', SOCK_CI, SOCK_CW, 'crit', '크리티컬', '만크'], ['C19', 'max', SOCK_MI, SOCK_MW, 'max', '극대화', '만극']]) {
@@ -2083,7 +1986,7 @@
       const mv = m.moves.map(x => x.n > 0 ? `힘트마 ${x.n}칸 → ${x.t}` : `${x.t} ${-x.n}칸 → 힘트마`).join(', ');
       const d = m.cp / r0.cp - 1;
       gain.append(`만크·만극에 맞추면(${mv}) 실투력 `, el('b', { text: fmtInt(r0.cp) }), ' → ', el('b', { class: d >= 0 ? 'up' : 'down', text: fmtInt(m.cp) }), ` (${d >= 0 ? '+' : ''}${(d * 100).toFixed(2)}%)`);
-      if (m.short) gain.append(el('br'), '소켓 배분 최적화에 넣은 힘트마·사냥석 칸이 모자라서 다 못 맞췄어요');
+      if (m.short) gain.append(el('br'), '소켓 탭에서 고른 보뎀 소켓이 모자라서 다 못 맞췄어요');
       if (d < 0) gain.append(el('br'), '이 세팅은 만크·만극보다 지금이 실투력이 높아요. 가장 좋은 배분은 크극 최적화를 보세요');
     } else if (r0.rows.every(r => r.need !== null && r.cur >= r.need - 5e-5)) gain.textContent = '이미 만크·만극이에요';
     body.append(gain);
@@ -2177,7 +2080,7 @@
   }
   hooks.push(renderEff);
 
-  // ---------- 스탯 분석 카드: 옵션 효율·크극 최적화·소켓 배분·만크·만극을 탭으로 하나씩 ----------
+  // ---------- 스탯 분석 카드: 옵션 효율·크극 최적화·만크·만극을 탭으로 하나씩 ----------
   // 각 칸은 계산할 수 없을 때 스스로 hidden이 되고, 여기서는 고른 탭만 보여 줌(고른 탭은 이 기기에 기억)
   const TOOL_KEY = 'silcalc.tool';
   let toolSel = 'effCard';
@@ -2235,7 +2138,7 @@
   }
   // 실투력 시트 버전(제목 아래 회색 글씨)
   if ($('#sheetVer') && M.meta && M.meta.version) $('#sheetVer').textContent = `실질전투력 시트 ${M.meta.version} 기준`;
-  renderForms(); renderProfiles(); wireProfiles(); syncNick(); wireSelection(); wireCapture(); wireShare(); wireOpt(); wireSock();
+  renderForms(); renderProfiles(); wireProfiles(); syncNick(); wireSelection(); wireCapture(); wireShare(); wireOpt();
   refresh();
   openHash();
   selfTest();

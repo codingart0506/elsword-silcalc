@@ -6,7 +6,7 @@
 <title>엘소드 실투력 계산기</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%233182F6%22/%3E%3Cpath d=%22M9 20 L14 14 L18 17 L23 10%22 stroke=%22white%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
 
-<link rel="stylesheet" href="style.css?v=33e22a94">
+<link rel="stylesheet" href="style.css?v=619d9d80">
 </head>
 <body>
 <div class="wrap">
@@ -16,6 +16,7 @@
       <nav class="views" id="views" hidden>
         <button type="button" data-view="calc" aria-current="page">계산기</button>
         <button type="button" data-view="avatar">아바타</button>
+        <button type="button" data-view="sock" hidden>소켓</button>
         <button type="button" data-view="optchg">옵션 변환</button>
         <button type="button" data-view="rank">랭킹</button>
       </nav>
@@ -97,7 +98,6 @@
     <div class="seg tool-tabs" role="tablist" aria-label="스탯 분석">
       <button type="button" class="tab" role="tab" data-tool="effCard" aria-controls="effCard">옵션 효율</button>
       <button type="button" class="tab" role="tab" data-tool="optCard" aria-controls="optCard">크극 최적화</button>
-      <button type="button" class="tab" role="tab" data-tool="sockCard" aria-controls="sockCard">소켓 배분</button>
       <button type="button" class="tab" role="tab" data-tool="capCard" aria-controls="capCard">만크·만극</button>
     </div>
     <section class="opt-card tool-panel" role="tabpanel" id="effCard" hidden aria-labelledby="effTitle">
@@ -119,15 +119,6 @@
         <div class="opt-set-row"><label for="optMin">크리 최소 수치</label><span class="opt-min"><input id="optMin" type="text" inputmode="decimal" class="num" autocomplete="off"><span>%</span></span></div>
         <p class="opt-hint">크리 최소 수치: 아이템에 붙어 못 바꾸는 크리(기본 25%). 보뎀은 60%까지는 못 옮기는 걸로 봐요</p>
       </details>
-    </section>
-    <section class="opt-card tool-panel" role="tabpanel" id="sockCard" hidden aria-labelledby="sockTitle">
-      <h2 class="sr" id="sockTitle">소켓 배분 최적화</h2>
-      <table class="opt-table sock-table">
-        <thead><tr><th scope="col"><span class="sr">옵션</span></th><th scope="col">한 칸 수치</th><th scope="col">지금 칸 수</th><th scope="col">최적</th></tr></thead>
-        <tbody id="sockBody"></tbody>
-      </table>
-      <button type="button" class="btn primary wide" id="btnSock">최적 배분 계산하기</button>
-      <p class="opt-gain" id="sockGain"></p>
     </section>
     <section class="opt-card tool-panel" role="tabpanel" id="capCard" hidden aria-labelledby="capTitle">
       <h2 class="sr" id="capTitle">만크·만극 계산</h2>
@@ -187,6 +178,25 @@
       <button class="btn primary wide" id="btnAvRun" type="button">추천 받기</button>
       <div id="avResult" aria-live="polite"></div>
       <p class="av-credit">아바타 수치: 실투력 시트 (시트에 없는 엘리오스 무기·5셋과 아바타 목록은 엘소드 [룰루]님 가열기 아바타/액세서리 세팅 시뮬레이터 v1.5.1)</p>
+    </section>
+  </div>
+
+  <div class="sk-view" id="skView" hidden>
+    <section class="card sk-card" aria-labelledby="skTitle">
+      <h2 id="skTitle">소켓 최적화</h2>
+      <p class="opt-sub">바꿀 소켓만 체크하고 지금 붙은 옵션과 수치를 골라 주세요. 계산기 탭의 지금 세팅에서 그 소켓만 다시 나눠요</p>
+      <h3 class="sk-h">1. 지금 소켓</h3>
+      <p class="av-hint sk-sum" id="skPickSum"></p>
+      <div id="skSocks" class="sk-socks"></div>
+    </section>
+    <section class="card sk-res-card" aria-labelledby="skResTitle">
+      <h2 id="skResTitle">추천 배분</h2>
+      <h3 class="sk-h">2. 마법석 기준 수치 (방어구 한 칸)</h3>
+      <div id="skK" class="sk-kgrid"></div>
+      <p class="av-hint">무기·무기 아바타 소켓은 이 수치의 두 배로 들어가요. 안 쓸 옵션은 '안 씀'으로 두세요</p>
+      <button class="btn primary wide sk-run" id="btnSkRun" type="button">최적화 계산하기</button>
+      <div id="skResult" aria-live="polite"></div>
+      <p class="av-credit">실투력 시트 '소켓 최적화'와 같은 방식: 방어구 한 칸씩 실투력이 가장 많이 오르는 옵션을 차례로 넣어요</p>
     </section>
   </div>
 
@@ -270,9 +280,10 @@
 <script src="opt.js?v=2f8cbfc1"></script>
 <script src="avdata.js?v=656e9b9e"></script>
 <script src="avrec.js?v=3bc15fbd"></script>
-<script src="app.js?v=aa9e6b2c"></script>
-<script src="optchg.js?v=13fea851"></script>
-<script src="avatar.js?v=056d212c"></script>
-<script src="rank.js?v=8590d053"></script>
+<script src="app.js?v=39db2eac"></script>
+<script src="optchg.js?v=e92ff0a2"></script>
+<script src="avatar.js?v=f982de83"></script>
+<script src="sockopt.js?v=a5d92068"></script>
+<script src="rank.js?v=3438df6e"></script>
 </body>
 </html>
