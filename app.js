@@ -1974,13 +1974,20 @@
     // 그 캐릭터의 만크·만극 스탯창 값과 현재 스탯(오른쪽)만. 현재가 모자라면 빨강, 넘치면 파랑
     const tb = el('table', { class: 'opt-table cap-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '항목' })), el('th', { scope: 'col', text: '만크·만극' }), el('th', { scope: 'col', text: '현재 스탯' }))));
     const tbody = el('tbody'); tb.append(tbody);
+    // 크리티컬은 격려 없을 때(상시)와 펫 격려 중(시트 C446+C447) 두 줄. 격려를 안 쓰는 세팅이면 상시 한 줄만
+    let enc = false;
+    const row = (name, need, max, cur) => {
+      const low = need === null || cur < need - 5e-5, over = need !== null && cur > need + 5e-5;
+      const td = el('td', { class: 'cap-need', text: need === null ? `불가능 (최대 ${fmtPct(max)})` : fmtPct(need) });
+      tbody.append(el('tr', null, el('th', { scope: 'row', text: name }), td, el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(cur) })));
+    };
     for (const r of r0.rows) {
-      const low = r.need === null || r.cur < r.need - 5e-5, over = r.need !== null && r.cur > r.need + 5e-5;
-      const td = el('td', { class: 'cap-need', text: r.need === null ? `불가능 (최대 ${fmtPct(r.max)})` : fmtPct(r.need) });
-      tbody.append(el('tr', null, el('th', { scope: 'row', text: r.name }), td, el('td', { class: low ? 'cap-low' : over ? 'cap-over' : '', text: fmtPct(r.cur) })));
+      const hasEnc = r.cell === 'C17' && r.needEnc !== undefined;
+      row(hasEnc ? '크리티컬 (상시)' : r.name, r.need, r.max, r.cur);
+      if (hasEnc) { enc = true; row('크리티컬 (격려 중)', r.needEnc, r.maxEnc, r.cur); }
     }
     body.append(tb);
-    body.append(el('p', { class: 'opt-hint', text: `필드 크리 저항 ${fmtPct(r0.res, 0)} 포함` }));
+    body.append(el('p', { class: 'opt-hint', text: `필드 크리 저항 ${fmtPct(r0.res, 0)} 포함.` + (enc ? ' 상시는 격려가 없을 때, 격려 중은 펫 격려 효과가 켜져 있을 때 기준이에요.' : '') }));
     const m = r0.m, gain = el('p', { class: 'opt-gain' });
     if (m && m.moves && m.moves.length) {
       const mv = m.moves.map(x => x.n > 0 ? `힘트마 ${x.n}칸 → ${x.t}` : `${x.t} ${-x.n}칸 → 힘트마`).join(', ');
