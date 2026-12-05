@@ -73,7 +73,7 @@
         { c: 'G33', t: '세트 효과' }, [{ c: 'G34', t: '아트마' }, { c: 'H34' }]] },
       { bar: '카트리지', note: '종류와 수치(단계)', wide: true, fields: [[{ c: 'J31', lab: 'I31' }, { c: 'L31' }], [{ c: 'J32', lab: 'I32' }, { c: 'L32' }], [{ c: 'J33', lab: 'I33' }, { c: 'L33' }], [{ c: 'J34', lab: 'I34' }, { c: 'L34' }]] },
       { bar: '전투력 출력 기준 필드', note: '랭킹은 네블론 레이드 : 글리터 보스 기준으로만 올릴 수 있어요', fields: [{ c: 'I8', t: '필드' }], extra: 'field' },
-      { bar: '강렬:초월 스킬 비율', note: '기본 강렬 35 : 초월 65. 비율만 맞으면 돼요(합이 100이 아니어도 됨).\n끄면 시트의 자동 비율로 계산해요.', noteCell: 'A_A9',
+      { bar: '강렬:초월 스킬 비율', note: '기본은 시트 자동 비율이에요. 초월 스뎀이 강렬 스뎀 이상이면 강렬 15 : 초월 85, 강렬 스뎀이 더 높으면 65 : 35.\n직접 넣기를 켜면 넣은 비율로 계산해요(합이 100이 아니어도 됨).', noteCell: 'A_A9',
         fields: [{ c: 'A_B4', t: '직접 넣기' }, { c: 'A_B5', t: '입력 기준' }, { c: 'A_B6', t: '강렬 스킬' }, { c: 'A_B7', t: '초월 스킬' }] },
       { bar: '추피 보정', note: '싸움이 짧아 추가 지속 피해가 다 안 들어갈 때. 켜면 랭킹에 올릴 수 없어요', fields: [{ c: 'A_E4', t: '켜기' }, { c: 'A_E5', t: '평균 딜타임 (초)' }] },
       { bar: '가동률 DPS 전환', note: '스킬을 더 자주 쓰는 효과를 실투력에 넣는 비율. 켜면 랭킹에 올릴 수 없어요', noteCell: 'A_G7', fields: [{ c: 'A_H4', t: '직접 넣기' }, { c: 'A_H5', t: '전환 계수' }] },
@@ -139,7 +139,7 @@
     J26: '사룡무', L26: 12, J27: '네블론', J28: '네블론', J29: '네블론', J30: '네블론', L27: 11, L28: 11, L29: 11, L30: 11,
     J31: NONE, J32: NONE, J33: NONE, J34: NONE, L31: NONE, L32: NONE, L33: NONE, L34: NONE,
     G33: '엑사&네블론 - 연산', G34: '유수', H34: '유니크', I8: '네블론 레이드 : 글리터 보스',
-    A_B4: true, A_B5: '강초뎀 적용 이전', A_B6: 35, A_B7: 65, _s35: 1, A_E4: false, A_E5: 30, A_H4: false, A_H5: 0.24, A_K4: false, A_K5: 17,
+    A_B4: false, A_B5: '강초뎀 적용 이전', A_B6: 15, A_B7: 85, _s35: 1, A_E4: false, A_E5: 30, A_H4: false, A_H5: 0.24, A_K4: false, A_K5: 17,
   });
   const blank = () => Object.assign({}, BLANK);
   const isEmptySetting = (inp) => !inp.C6 || !(Number(inp.C11) > 0);
@@ -170,11 +170,10 @@
     return o;
   }
 
-  // 강렬:초월 기본 35:65. 이 기본이 생기기 전 세팅(자동 비율 또는 예전 창 기본 초월 100:강렬 0)은 35:65로
+  // 강렬:초월 기본은 시트 자동 비율(고급사용자모드 끔: 초월 스뎀 ≥ 강렬 스뎀이면 15:85, 아니면 65:35).
+  // 예전 기본 35:65(직접 넣기)로 저장된 세팅은 그대로 둠(사용자 요청). 표시만 남김
   function shareFix(v) {
     if (!v || typeof v !== 'object' || v._s35) return v;
-    const old100 = v.A_B4 === true && Number(v.A_B7) === 100 && Number(v.A_B6) === 0;
-    if (v.A_B4 !== true || old100) { v.A_B4 = true; v.A_B6 = 35; v.A_B7 = 65; if (!v.A_B5) v.A_B5 = '강초뎀 적용 이전'; }
     v._s35 = 1;
     return v;
   }
@@ -1321,17 +1320,18 @@
       // 보통 연산·순환·복원 중 하나라 그 셋만(다른 값이 들어 있으면 그 값도 남김)
       el('div', { class: 'atma-sel set-sel' }, pickSel('G33', (optionsOf('G33') || []).filter(o => /^엑사&네블론/.test(o) || o === inputs.G33).map(o => ({ v: o, t: String(o).replace(/^엑사&네블론\s*-\s*/, '') })), inputs.G33 ?? setDefault(inputs.C6))));
   }
-  // 강렬:초월 비율(직접 입력으로 계산). 기본 강렬 35 : 초월 65. 입력 기준(감으로 넣은 비율·딜 미터로 잰 비율)도 여기서 고름
-  const SHARE_DEF = { A_B6: 35, A_B7: 65 };
+  // 강렬:초월 비율. 비워 두면 시트 자동 비율(초월 스뎀 ≥ 강렬 스뎀이면 15:85, 아니면 65:35), 넣으면 그 비율로 계산(직접 넣기 켬).
+  // 입력 기준(감으로 넣은 비율·딜 미터로 잰 비율)도 여기서 고름
+  const shareAuto = () => Number(inputs.C29) > Number(inputs.C30) ? { A_B6: 65, A_B7: 35 } : { A_B6: 15, A_B7: 85 };
   function shareRow() {
-    const custom = inputs.A_B4 === true;
-    const num = (c, lab) => el('input', { type: 'text', inputmode: 'numeric', class: 'num share', 'data-cell': c, 'aria-label': lab, value: String(custom ? (g(c) ?? SHARE_DEF[c]) : SHARE_DEF[c]) });
+    const custom = inputs.A_B4 === true, auto = shareAuto();
+    const num = (c, lab) => el('input', { type: 'text', inputmode: 'numeric', class: 'num share', 'data-cell': c, 'aria-label': lab, placeholder: String(auto[c]), value: custom ? String(g(c) ?? '') : '' });
     const strength = num('A_B6', '강렬 스킬 비율'), bravery = num('A_B7', '초월 스킬 비율');
     const basis = el('select', { 'data-cell': 'A_B5', 'aria-label': '비율 입력 기준' });
     for (const o of optionsOf('A_B5') || ['강초뎀 적용 이전', '강초뎀 적용 이후']) basis.append(el('option', { value: String(o), text: optText('A_B5', o) }));
     basis.value = String(inputs.A_B5 ?? BLANK.A_B5);
-    const def = el('button', { type: 'button', class: 'share-def', 'aria-label': '기본값: 강렬 35 대 초월 65' }, el('span', { text: '기본값' }), el('small', { text: '강렬 35 : 초월 65' }));
-    def.onclick = () => { strength.value = String(SHARE_DEF.A_B6); bravery.value = String(SHARE_DEF.A_B7); };
+    const def = el('button', { type: 'button', class: 'share-def', 'aria-label': '기본값: 시트 자동 비율로' }, el('span', { text: '기본값' }), el('small', { text: '시트 자동' }));
+    def.onclick = () => { strength.value = ''; bravery.value = ''; };
     const box = el('div', { class: 'share-in' }, el('span', { text: '강렬' }), strength, el('span', { text: ':' }), bravery, el('span', { text: '초월' }));
     return el('div', { class: 'share-block' },
       el('div', { class: 'ex-row atma-row share-row' }, el('span', {}, '강렬:초월 비율'), box),
@@ -1399,6 +1399,8 @@
       const shareIn = [...wrap.querySelectorAll('input[data-cell=A_B6], input[data-cell=A_B7]')];
       const shareOk = shareIn.length === 2 && shareIn.every(i => { const t = i.value.replace(/[,\s]/g, ''); return t !== '' && Number(t) >= 0; }) && shareIn.some(i => Number(i.value.replace(/[,\s]/g, '')) > 0);
       if (shareOk && inputs.A_B4 !== true) setVal('A_B4', true);
+      // 둘 다 비우면 시트 자동 비율(직접 넣기 끔)
+      if (shareIn.length === 2 && shareIn.every(i => i.value.trim() === '') && inputs.A_B4 === true) setVal('A_B4', false);
       for (const inp of wrap.querySelectorAll('input[data-cell]')) {
         const c = inp.getAttribute('data-cell'), t = inp.value.replace(/[,\s]/g, ''), n = Number(t);
         if (!t || !Number.isFinite(n)) continue;
