@@ -551,6 +551,24 @@
     }
     return best;
   }
+  // TEXT 서식(시트에서 쓰는 것만): 0 · 0.00 · #,##0 · 0.0% · 섹션(양수;음수;0) · 앞뒤 글자(+ 등)
+  function fmtText(v, fmt) {
+    if (typeof v !== 'number') { const n = toNum(v); if (isErr(n) || v === null || v === '' || typeof v === 'boolean') return toStr(v); v = n; }
+    const secs = fmt.split(';');
+    let f = secs[0], x = v;
+    if (secs.length > 1 && v < 0) { f = secs[1]; x = -v; }
+    if (secs.length > 2 && v === 0) f = secs[2];
+    const m = /^([^#0.,%]*)([#0,]*)(\.[0#]+)?(%?)(.*)$/.exec(f);
+    if (!m || !/[#0]/.test(f)) return f.replace(/"/g, '');
+    const [, pre, intp, decp, pct, post] = m;
+    let y = pct ? x * 100 : x;
+    const dec = decp ? decp.length - 1 : 0;
+    const neg = y < 0 && secs.length === 1; if (neg) y = -y;
+    let str = roundHalfAway(y, dec).toFixed(dec);
+    if (intp.includes(',')) { const [i, d] = str.split('.'); str = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (d !== undefined ? '.' + d : ''); }
+    if (!/0/.test(intp) && str.startsWith('0') && str.length > 1 && str[1] === '.') str = str.slice(1);
+    return (neg ? '-' : '') + pre.replace(/"/g, '') + str + pct + post.replace(/"/g, '');
+  }
   function valOf(v, wb) { return v && v.t === 'rng' ? wb.rangeValue(v) : v; }
   function callLambda(lam, vals, wb) {
     const c2 = Object.assign({}, lam.ctx, { scope: new Map(lam.ctx.scope || []) });
@@ -807,8 +825,9 @@
       for (let i = 0; i < R; i++) { const row = []; for (let j = 0; j < C; j++) row.push(st + sp * k++); rows.push(row); }
       return R === 1 && C === 1 ? rows[0][0] : new Matrix(rows);
     },
-    ROWS(args, ctx, wb) { const v = wb.ev(args[0], ctx); if (v && v.t === 'rng') return v.r2 - v.r1 + 1; return isM(v) ? v.h : isErr(v) ? v : 1; },
-    COLUMNS(args, ctx, wb) { const v = wb.ev(args[0], ctx); if (v && v.t === 'rng') return v.c2 - v.c1 + 1; return isM(v) ? v.w : isErr(v) ? v : 1; },
+    // 범위 크기만 봄(칸 값은 안 읽음): 자기 칸이 든 범위(ROWS($A$1:A1))도 순환이 안 되게
+    ROWS(args, ctx, wb) { if (args[0] && (args[0].t === 'ref' || args[0].t === 'range')) { const r = wb.refOf(args[0], ctx); if (r) return r.r2 - r.r1 + 1; } const v = wb.ev(args[0], ctx); if (v && v.t === 'rng') return v.r2 - v.r1 + 1; return isM(v) ? v.h : isErr(v) ? v : 1; },
+    COLUMNS(args, ctx, wb) { if (args[0] && (args[0].t === 'ref' || args[0].t === 'range')) { const r = wb.refOf(args[0], ctx); if (r) return r.c2 - r.c1 + 1; } const v = wb.ev(args[0], ctx); if (v && v.t === 'rng') return v.c2 - v.c1 + 1; return isM(v) ? v.w : isErr(v) ? v : 1; },
     ROW(args, ctx, wb) {
       if (!args.length || args[0].t === 'missing') return ctx.row;
       const r = wb.refOf(args[0], ctx); if (!r) return ERR.VALUE;
@@ -919,6 +938,59 @@
       const rows = [];
       for (let r = 0; r < h; r++) { const row = []; for (let c = 0; c < w; c++) row.push(first(valOf(callLambda(lam, ms.map(m => m.at(r, c)), wb), wb))); rows.push(row); }
       return new Matrix(rows);
+    },
+    // 아이템 시뮬레이터(3.0.25)에서 쓰는 함수들
+    ROUNDUP(args, ctx, wb) {
+      const x = toNum(wb.scalar(args[0], ctx)); if (isErr(x)) return x;
+      const d = args.length > 1 ? toNum(wb.scalar(args[1], ctx)) : 0; if (isErr(d)) return d;
+      const f = Math.pow(10, Math.trunc(d)), y = Number((Math.abs(x) * f).toPrecision(15));
+      return Math.sign(x) * Math.ceil(y) / f;
+    },
+    ROUNDDOWN(args, ctx, wb) {
+      const x = toNum(wb.scalar(args[0], ctx)); if (isErr(x)) return x;
+      const d = args.length > 1 ? toNum(wb.scalar(args[1], ctx)) : 0; if (isErr(d)) return d;
+      const f = Math.pow(10, Math.trunc(d)), y = Number((Math.abs(x) * f).toPrecision(15));
+      return Math.sign(x) * Math.floor(y) / f;
+    },
+    CEILING(args, ctx, wb) {
+      const x = toNum(wb.scalar(args[0], ctx)); if (isErr(x)) return x;
+      const s = args.length > 1 ? toNum(wb.scalar(args[1], ctx)) : 1; if (isErr(s)) return s;
+      if (s === 0) return 0; if (x > 0 && s < 0) return ERR.NUM;
+      return Math.ceil(Number((x / s).toPrecision(15))) * s;
+    },
+    LOG(args, ctx, wb) {
+      const x = toNum(wb.scalar(args[0], ctx)); if (isErr(x)) return x;
+      const b = args.length > 1 ? toNum(wb.scalar(args[1], ctx)) : 10; if (isErr(b)) return b;
+      if (!(x > 0) || !(b > 0) || b === 1) return ERR.NUM;
+      return Math.log(x) / Math.log(b);
+    },
+    ADDRESS(args, ctx, wb) {
+      const r = Math.trunc(toNum(wb.scalar(args[0], ctx))), c = Math.trunc(toNum(wb.scalar(args[1], ctx)));
+      const ab = args.length > 2 ? Math.trunc(toNum(wb.scalar(args[2], ctx))) : 1;
+      if (!(r >= 1) || !(c >= 1)) return ERR.VALUE;
+      let col = '', n = c; while (n > 0) { const m = (n - 1) % 26; col = String.fromCharCode(65 + m) + col; n = Math.floor((n - 1) / 26); }
+      const cAbs = ab === 1 || ab === 3, rAbs = ab === 1 || ab === 2;
+      let out = (cAbs ? '$' : '') + col + (rAbs ? '$' : '') + r;
+      if (args.length > 4) { const sh = toStr(wb.scalar(args[4], ctx)); if (sh) out = (/^[A-Za-z0-9_]+$/.test(sh) ? sh : "'" + sh.replace(/'/g, "''") + "'") + '!' + out; }
+      return out;
+    },
+    HYPERLINK(args, ctx, wb) { return args.length > 1 ? wb.val(args[1], ctx) : wb.val(args[0], ctx); },
+    TEXT(args, ctx, wb) {
+      const fmt = toStr(wb.scalar(args[1], ctx));
+      return lift1(wb.val(args[0], ctx), v => isErr(v) ? v : fmtText(v, fmt));
+    },
+    REDUCE(args, ctx, wb) {
+      let acc = wb.val(args[0], ctx);
+      const m = asMatrix(wb.val(args[1], ctx));
+      const lam = wb.ev(args[2], ctx); if (!lam || lam.t !== 'closure') return ERR.VALUE;
+      for (const row of m.rows) for (const x of row) acc = valOf(callLambda(lam, [acc, x], wb), wb);
+      return acc;
+    },
+    SCAN(args, ctx, wb) {
+      let acc = wb.val(args[0], ctx);
+      const m = asMatrix(wb.val(args[1], ctx));
+      const lam = wb.ev(args[2], ctx); if (!lam || lam.t !== 'closure') return ERR.VALUE;
+      return new Matrix(m.rows.map(row => row.map(x => { acc = first(valOf(callLambda(lam, [acc, x], wb), wb)); return acc; })));
     },
     MAKEARRAY(args, ctx, wb) {
       const R = Math.trunc(toNum(wb.scalar(args[0], ctx))), C = Math.trunc(toNum(wb.scalar(args[1], ctx)));
