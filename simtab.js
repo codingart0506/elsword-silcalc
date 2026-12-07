@@ -96,7 +96,8 @@
   const num = (v) => typeof v === 'number' && isFinite(v) ? v : null;
   const dirOf = (d, eps) => d == null || !isFinite(d) || Math.abs(d) <= eps ? '' : d > 0 ? 'up' : 'down';
   const sgnPct = (v, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(d)}%`;
-  function compute() { syncAcc(); book = S.book(st); }
+  // 시트 입력 칸만 넘김(지금 값을 보여 주는 수식 칸은 덮어쓰지 않음)
+  function compute() { syncAcc(); const I = S.inputs(), o = {}; for (const [c, v] of Object.entries(st)) if (c in I) o[c] = v; book = S.book(o); }
 
   // ---------- 입력 칸 ----------
   const kindOf = (c) => S.inputs()[c];
@@ -213,7 +214,7 @@
         if (ACC_SYNC[c]) { cur._fill = () => { cur.textContent = st[c] || '미착용'; }; cur._fill(); }
         b.append(pair(el('span', { class: 'sim-lab' }, lab('Q' + r), show('Y' + r)), cur, sel('V' + r)));
       }
-      b.append(pair('아트마 세트', el('span', { class: 'sim-pv2' }, sel('S55'), sel('U55')), el('span', { class: 'sim-pv2' }, sel('V55'), sel('X55'))));
+      b.append(pair('아트마 세트', el('span', { class: 'sim-pv2' }, show('S55'), show('U55')), el('span', { class: 'sim-pv2' }, sel('V55'), sel('X55'))));
     }
     return b;
   }
@@ -233,8 +234,69 @@
     if (sec.id === 'aset') set('J67', g('F67'));
     if (sec.armor) { const a = sec.armor; set(a.nu[0], g(a.cur[0])); set(a.nu[1], g(a.cur[1])); set(a.nu[2], st[a.cur[2]]); }
     if (sec.id === 'swbot') { set('U89', g('Q89')); set('U90', g('Q90')); set('U91', g('Q91')); }
-    if (sec.id === 'acc') { for (const r of [...AV_ROWS, ...ACC_ROWS]) if (st['V' + r] === '미착용' && st['S' + r] !== '미착용') st['V' + r] = st['S' + r]; set('V55', st.S55); set('X55', st.U55); }
+    if (sec.id === 'acc') { for (const r of [...AV_ROWS, ...ACC_ROWS]) if (st['V' + r] === '미착용' && st['S' + r] !== '미착용') st['V' + r] = st['S' + r]; set('V55', g('S55')); set('X55', g('U55')); }
     store[stKey] = { c: Object.assign({}, st), t: Date.now() }; save();
+  }
+
+  // ---------- 지금 세팅 가져오기 ----------
+  // 아바타 탭에서 지금 착용으로 고른 부위 → 시트 아바타 액세서리 줄(26~39), 일반 악세 하의 → 49줄
+  const AV_PART = { 26: '한벌', 27: '아바타5셋', 28: '무기', 29: '웨폰가드', 30: '서포트유닛', 31: '얼굴(상)', 32: '얼굴(중)', 33: '얼굴(하)', 34: '상의', 35: '하의', 36: '팔', 37: '귀걸이', 38: '목걸이', 39: '반지' };
+  const flat = (x) => String(x).replace(/\s+/g, '');
+  function editDist(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  // 아바타 탭 이름 → 시트 목록 이름. 이름이 조금 다른 것(띄어쓰기·오타)과 물공/마공으로 나뉜 반지를 맞춤
+  function matchName(name, list, magic) {
+    if (!name) return null;
+    const opts = list.filter(o => o !== '미착용');
+    const v = String(name).replace(/ 5셋$/, '');
+    const hit = opts.find(o => o === v) || opts.find(o => flat(o) === flat(v));
+    if (hit) return hit;
+    if (v.includes('/')) { // 영락/영성의 반지처럼 둘을 묶은 이름: 같은 세트에서 공격 종류(물/마)에 맞는 쪽
+      const set = v.split(' : ')[0].trim();
+      const same = opts.filter(o => o.startsWith(set));
+      const pick = same.filter(o => magic ? /\(마/.test(o) : /\(물/.test(o));
+      if (pick.length === 1) return pick[0];
+      if (same.length === 1) return same[0];
+      return null;
+    }
+    let best = null, bd = 3, tie = false;
+    for (const o of opts) { const d = editDist(flat(o), flat(v)); if (d < bd) { bd = d; best = o; tie = false; } else if (d === bd) tie = true; }
+    return best && !tie ? best : null;
+  }
+  let importMsg = null;
+  function importNow() {
+    const AV = root.SilAvatar;
+    const now = AV && AV.wornNow ? AV.wornNow() : null;
+    const has = now && (Object.values(now.worn).some(Boolean) || now.bottom);
+    syncAcc();
+    const got = [], miss = [];
+    if (has) {
+      const magic = /마법/.test(txt('AJ11'));
+      const setRow = (r, name, label) => {
+        const c = 'S' + r, v = 'V' + r, list = S.options(c) || [];
+        const m = name ? matchName(name, list, magic) : '미착용';
+        const old = st[c];
+        if (!m) miss.push(`${label}(${name})`);
+        st[c] = m || '미착용'; // 시트 목록에 없는 건 미착용(시트가 계산에 안 넣는 아이템)
+        if (st[v] === '미착용' || st[v] === '' || st[v] == null || st[v] === old) st[v] = st[c]; // 바꿀 것을 안 건드렸으면 같이 맞춤
+        if (name && m) got.push(label);
+      };
+      for (const [r, part] of Object.entries(AV_PART)) setRow(+r, now.worn[part] || '', txt('Q' + r) || part);
+      setRow(49, now.bottom || '', '일반 악세 하의');
+    }
+    store[stKey] = { c: Object.assign({}, st), t: Date.now() }; save();
+    const lines = [];
+    if (!has) lines.push('아바타 탭에 지금 착용이 없어요. 아바타 탭에서 장비창 사진을 읽거나 직접 골라 주세요');
+    else lines.push(`아바타 탭에서 ${got.length}칸을 가져왔어요`);
+    if (miss.length) lines.push(`시트 목록에 없어서 미착용으로 둔 것: ${miss.join(', ')}`);
+    lines.push('얼굴(상)·얼굴(하)·귀걸이·반지1 일반 악세, 무기·방어구 종류·강화·카트리지, 칭호, 아티팩트, 아트마는 계산기 탭 값을 그대로 써요');
+    lines.push('지금 포스 스킬, 무기 해방 단계, 방어구 재련 단계, 나머지 일반 악세는 계산기에 없는 값이라 직접 골라 주세요');
+    importMsg = lines;
+    renderForm(); changed();
   }
 
   // ---------- 화면 ----------
@@ -242,6 +304,11 @@
   function renderForm() {
     const box = $('#simForm'); if (!box) return;
     box.textContent = '';
+    const imp = el('button', { type: 'button', class: 'btn sm', text: '지금 세팅 가져오기' });
+    imp.onclick = importNow;
+    const bar = el('div', { class: 'sim-import' }, imp, el('span', { class: 'av-hint', text: '아바타 탭에서 고른 아바타·일반 악세 하의를 \'지금\' 칸에 채워요' }));
+    box.append(bar);
+    if (importMsg) box.append(el('div', { class: 'sim-import-msg', role: 'status' }, ...importMsg.map(t => el('p', { text: t }))));
     for (const sec of SECS) {
       if (sec.sw && !APP.swOn()) continue;
       const d = el('details', { class: 'sim-sec' + (sec.on && st[sec.on] === true ? ' on' : ''), 'data-sec': sec.id });

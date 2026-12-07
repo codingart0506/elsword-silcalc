@@ -2173,6 +2173,8 @@
     APP.onRefresh(() => { const k = APP.key(); if (k !== lastKey) { lastKey = k; lastRec = null; result = null; render(); } else if (result) { result = null; renderResult(); } });
     render();
   }
-  window.SilAvatar = { fromShot, recognize, render, curStats, calcOpts, buildScorer, rerank, overridesFor };
+  // 아이템 시뮬레이터 '지금 세팅 가져오기': 이 세팅에서 지금 착용으로 고른 아바타 부위·일반 악세 하의
+  const wornNow = () => { const p = prof(); return { worn: Object.assign({}, p.worn), bottom: p.bottom || '' }; };
+  window.SilAvatar = { fromShot, recognize, render, curStats, calcOpts, buildScorer, rerank, overridesFor, wornNow };
   wire();
 })();
