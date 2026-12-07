@@ -662,7 +662,53 @@
       const tableBottom = r.best.bottom, top0 = sorted(rv.order[0])[0];
       if (matched && rv.order[0] !== 'opt' && tableBottom && tableBottom !== top0.n) cmpBox.append(el('p', { class: 'av-rival-note tip', text: `위 표의 추천(${tableBottom})은 크리·극대를 맞추기 전 실투력으로 고른 거예요` }));
       box.append(cmpBox);
-    } else if (p.bottom && BOTTOMS[p.bottom] && APP.cpWith && !p.fixed['하의악세']) { // 하의 악세를 고정했으면 비교 안 띄움(바꿀 생각이 없는 칸)
+    } else if (p.bottom && BOTTOMS[p.bottom] && APP.cpWith && p.fixed['하의악세']) {
+      // 하의 악세를 고정했으면: 추천(또는 지금) 세팅 그대로 하의 악세만 바꿔 끼웠을 때. 왼쪽은 지금 낀 악세와 스탯, 오른쪽은 바꾸면 달라지는 스탯
+      const pc = (v) => `${Math.round(v * 1000) / 10}%`, inpA = APP.inputs();
+      const useNow = keepNow || !changed, O = useNow ? {} : (r.best.over || {});
+      const STATS = [['C17', '크리', 1], ['C19', '극대화', 1], ['C14', '적응력', 1], ['C15', '초적응력'], ['C18', '크리티컬 데미지'], ['C20', '양극화'], ['C21', '보스 데미지'], ['C22', '추가 지속 피해'],
+        ['C33', '모든 스킬 데미지'], ['C29', '강렬 스킬 데미지'], ['C30', '초월 스킬 데미지'], ['C24', '체력 50% 초과 적'], ['C25', '체력 50% 이하 적'], ['C26', '체력 100% 이하 적'], ['C31', '강렬 스킬 쿨감'], ['C32', '초월 스킬 쿨감']];
+      const at = (o, c) => Number(c in o ? o[c] : inpA[c]) || 0;
+      const cpA = APP.cpWith(O), others = Object.keys(BOTTOMS).filter(n => n !== p.bottom)
+        .map(n => { const o = bottomOver(Object.assign({}, O), p.bottom, n); return { n, o, cp: APP.cpWith(o) }; }).filter(x => x.cp > 0);
+      if (cpA > 0 && others.length) {
+        const best = others.slice().sort((x, y) => y.cp - x.cp)[0], d = (best.cp / cpA - 1) * 100;
+        const pct = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%`;
+        // 두 카드에 같은 줄: 크리·극대화·적응력 + 하의 악세를 바꾸면 달라지는 스탯
+        const rows = STATS.filter(([c, , always]) => always || others.some(x => Math.abs(at(x.o, c) - at(O, c)) >= 0.0005));
+        const atkD = (o) => { const a = at(O, 'C11'); return a > 0 ? at(o, 'C11') / a - 1 : 0; };
+        const atkRow = others.some(x => Math.abs(atkD(x.o)) >= 0.0005);
+        const stTable = (head, cells) => el('table', { class: 'av-vs-st' },
+          el('thead', null, el('tr', null, el('th', { scope: 'col' }, el('span', { class: 'sr', text: '스탯' })), el('th', { scope: 'col', text: head }))), el('tbody', null, ...cells));
+        const leftRows = rows.map(([c, t]) => el('tr', null, el('th', { scope: 'row', text: t }), el('td', { text: pc(at(O, c)) })));
+        if (atkRow) leftRows.push(el('tr', null, el('th', { scope: 'row', text: '공격력' }), el('td', { text: '-' })));
+        const cards = el('div', { class: 'av-vs' });
+        cards.append(el('div', { class: 'av-vs-card' + (d <= 0 ? ' win' : '') },
+          el('p', { class: 'nm' }, el('b', { text: p.bottom }), el('span', { class: 'tag', text: '지금 낀 것' }), el('span', { class: 'tag', text: '고정' })),
+          el('p', { class: 'cp' }, fmt(cpA)),
+          el('p', { class: 'ch-h', text: '스탯' }), stTable('지금', leftRows)));
+        for (const x of others) {
+          const dx = (x.cp / cpA - 1) * 100;
+          const rr = rows.map(([c, t]) => { const a = at(O, c), b = at(x.o, c), s = Math.abs(b - a) < 0.0005 ? 0 : b > a ? 1 : -1;
+            return el('tr', { class: s ? 'chg' : '' }, el('th', { scope: 'row', text: t }), el('td', { class: s > 0 ? 'up' : s < 0 ? 'down' : 'same', text: s ? pc(b) : '그대로' })); });
+          if (atkRow) { const v = atkD(x.o), s = Math.abs(v) < 0.0005 ? 0 : v > 0 ? 1 : -1; rr.push(el('tr', { class: s ? 'chg' : '' }, el('th', { scope: 'row', text: '공격력' }), el('td', { class: s > 0 ? 'up' : s < 0 ? 'down' : 'same', text: s ? pct(v * 100) : '그대로' }))); }
+          cards.append(el('div', { class: 'av-vs-card' + (x === best && d > 0 ? ' win' : '') },
+            el('p', { class: 'nm' }, el('b', { text: x.n }), el('span', { class: 'tag', text: '바꿔 끼우면' })),
+            el('p', { class: 'cp' }, fmt(x.cp), el('span', { class: 'dv ' + (Math.abs(x.cp - cpA) < 0.5 ? 'same' : x.cp > cpA ? 'up' : 'down'), text: Math.abs(x.cp - cpA) < 0.5 ? '같음' : pct(dx) })),
+            el('p', { class: 'ch-h', text: '바뀌는 스탯' }), stTable('바꾸면', rr)));
+        }
+        const iga = (w) => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; };
+        const verdict = Math.abs(d) < 0.005 ? '하의 악세를 바꿔도 실투력이 같아요'
+          : d > 0 ? `${best.n}로 바꾸면 ${d.toFixed(2)}% 더 높아요` : `지금 낀 ${p.bottom}${iga(p.bottom)} ${(-d).toFixed(2)}% 더 높아요`;
+        const cmpBox = el('div', { class: 'av-rival' },
+          el('p', { class: 'av-rival-h' }, el('b', { text: '하의 악세 비교' })),
+          el('p', { class: 'av-vs-verdict', text: verdict }),
+          el('p', { class: 'av-rival-note', text: `하의 악세를 고정해서 추천에는 안 넣었어요. ${useNow ? '지금' : '위 추천'} 세팅 그대로 하의 악세만 바꿔 끼운 값이에요` }));
+        { const t = srNote([p.bottom, ...others.map(x => x.n)]); if (t) cmpBox.append(el('p', { class: 'av-rival-note', text: t })); }
+        cmpBox.append(cards);
+        box.append(cmpBox);
+      }
+    } else if (p.bottom && BOTTOMS[p.bottom] && APP.cpWith && !p.fixed['하의악세']) { // 하의 악세를 고정했으면 위에서 따로(악세만 바꿔 끼운 비교)
       const cmp = Object.keys(BOTTOMS).map(n => ({ n, cp: APP.cpWith(bottomOver({}, p.bottom, n)) }));
       if (cmp.every(x => x.cp > 0)) {
         const top = cmp.slice().sort((x, y) => y.cp - x.cp)[0];

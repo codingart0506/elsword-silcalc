@@ -257,6 +257,14 @@
   function applyBase() {
     const src = shared ? (store.profiles[store.current] || {}) : (store.bases[store.current] || {});
     baseWb.assign(sheetInputs(src));
+    // 지금 세팅처럼 기준도 보기에 없는 값(예전 버전 글자 등)·직업 고유 버프를 바로잡아 계산(안 하면 그 칸 효과가 빠져 기준이 낮게 나옴)
+    if (!src.C6) return;
+    const fix = badOptions(src, baseWb), sk = skillFor(src, baseWb);
+    if (sk !== (src.L11 ?? '')) fix.L11 = sk;
+    if (!Object.keys(fix).length) return;
+    const fixed = Object.assign({}, src, fix);
+    baseWb.assign(sheetInputs(fixed));
+    if (!shared) { store.bases[store.current] = fixed; persist(); }
   }
   applyBase();
   function persist() { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) { /* 무시 */ } }
@@ -1028,7 +1036,8 @@
       const pct = base ? d / base * 100 : 0;
       dt.className = 'delta-text' + (same ? '' : d > 0 ? ' up' : ' down');
       const ref = shared ? '내 세팅' : '기준';
-      dt.textContent = same ? `${ref}${shared ? '과' : ' 세팅과'} 같아요` : `${ref}보다 ${d > 0 ? '▲' : '▼'} ${fmtInt(Math.abs(d))} (${d > 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%)`;
+      // 기준 실투력을 같이 보여 줌(기준이 예전 세팅이면 바로 알 수 있게)
+      dt.textContent = same ? `${ref}${shared ? '과' : ' 세팅과'} 같아요` : `${ref}(${korUnit(base)})보다 ${d > 0 ? '▲' : '▼'} ${fmtInt(Math.abs(d))} (${d > 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%)`;
       setCoolLine(same || swOn() ? null : [coolParts(baseWb), coolParts(wb)]);
     } else { dt.className = 'delta-text'; dt.textContent = shared ? '' : '비교할 기준 세팅이 아직 없어요'; setCoolLine(null); }
     const noBase = typeof base !== 'number';
@@ -1223,7 +1232,8 @@
       try { if (window.SilGear) { pt.textContent = '악세서리 아이콘 보는 중'; await window.SilGear.load(); gear = window.SilGear.recognize(shot); } } catch (e) { console.error(e); }
       try { if (window.SilAvatar) { pt.textContent = '아바타 아이콘 보는 중'; await window.SilAvatar.fromShot(shot, gear); } } catch (e) { console.error(e); }
       try { if (gear && gear.cls && !shared) { pt.textContent = '캐릭터 이름 읽는 중'; res.name = await O.readName(shot, gear.cls); } } catch (e) { console.error(e); }
-      pendingExtras = { gotRange: !!(res.found && res.found.C12) };
+      // 일반 악세서리: 장비창에서 못 알아봤거나 애매한 칸은 남은 수치 창에서 한 번 더 물음(상세 스탯을 읽었을 때만)
+      pendingExtras = { gotRange: !!(res.found && res.found.C12), gear: Object.keys(res.found || {}).length ? gearAsk(gear) : [] };
       showOcrResult(res, gear);
       prog.hidden = true;
       // 읽은 값은 바로 적용(못 읽었으면 결과 안내만 남김)
@@ -1377,13 +1387,14 @@
     box.hidden = !box.childElementCount;
     return box;
   }
-  function askExtras({ weapon = true, range = false, during = false } = {}) {
+  function askExtras({ weapon = true, range = false, during = false, gear = [] } = {}) {
     const open = $('#extraDlg');
     if (open && !during) {
       // 읽는 동안 띄운 창이 아직 열려 있으면 닫지 않고, 빠진 칸만 붙임. 사진으로 바뀐 값(직업에 따른 세트 효과 등)은 안 건드린 칸에 반영
       for (const sl of open.querySelectorAll('select[data-cell]:not([data-touched])')) { const c = sl.getAttribute('data-cell'); if (inputs[c] != null) sl.value = String(inputs[c]); }
       for (const ip of open.querySelectorAll('input[data-pct]:not([data-touched])')) { const v = Number(g(ip.getAttribute('data-pct'))); if (Number.isFinite(v)) ip.value = String(+(v * 100).toFixed(2)); }
       if (range && !open.querySelector('[data-cell=C12]')) open.querySelector('.dlg-actions').before(rangeRow()[0]);
+      if (gear.length && !open.querySelector('.gear-ask')) open.querySelector('.dlg-actions').before(gearRows(gear));
       // 사진으로 방어구 종류가 바뀌면 카트리지 줄(네블론 부위만)도 바뀌므로 다시 만듦(손댄 칸이 있으면 그대로)
       const cr = open.querySelector('.cart-rows');
       if (cr && !cr.querySelector('[data-touched]')) cr.replaceWith(cartRows());
@@ -1391,7 +1402,7 @@
       return;
     }
     if (open) open.remove();
-    if (!weapon && !range) return;
+    if (!weapon && !range && !gear.length) return;
     const iC13 = weapon ? numIn('C13', '예: 60000') : null;
     const r12 = range ? rangeRow() : null;
     const save = () => {
@@ -1426,10 +1437,12 @@
       // 사진으로 기준 세팅을 처음 잡은 직후라면, 방금 넣은 값까지 기준에 넣음(안 그러면 기준에 무기 공격력이 없어 비교가 안 됨)
       if (autoBaseKey && autoBaseKey === store.current && !shared) { store.bases[store.current] = Object.assign({}, inputs); applyBase(); }
       autoBaseKey = null;
+      // 못 알아본 일반 악세서리: 고른 그대로 넣음(창을 열 때 지금 값이나 비슷한 후보로 채워 둠)
+      for (const sl of wrap.querySelectorAll('select[data-gear]')) { const c = sl.getAttribute('data-gear'); if (sl.value && sl.value !== String(inputs[c] ?? '')) setVal(c, parseOpt(c, sl.value)); }
       refresh(); scheduleAutosave(); wrap.remove();
     };
     const card = el('div', { class: 'dialog-card extra-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'exTitle' },
-      el('h3', { id: 'exTitle', text: iC13 ? '남은 수치를 직접 기입해 주세요' : '극대화 범위 최댓값을 기입해 주세요' }),
+      el('h3', { id: 'exTitle', text: iC13 ? '남은 수치를 직접 기입해 주세요' : r12 ? '극대화 범위 최댓값을 기입해 주세요' : '못 알아본 악세서리를 골라 주세요' }),
       el('p', { id: 'exNote', text: iC13 ? `사진에 안 나오는 값이에요.${during ? ' 그동안 사진을 읽고 있어요.' : ''}` : '이번 사진에서 못 찾은 값이에요.' }),
       iC13 ? el('label', { class: 'ex-row' }, el('span', {}, '무기 공격력', el('small', { text: '무기에 마우스를 올리면 나오는 무기 자체 수치' })), iC13) : null,
       iC13 ? cartRows() : null,
@@ -1440,6 +1453,7 @@
       iC13 ? atmaRow() : null,
       iC13 ? shareRow() : null,
       iC13 ? eqRow() : null,
+      gear.length ? gearRows(gear) : null,
       el('div', { class: 'dlg-actions' },
         el('button', { class: 'btn', onclick: () => wrap.remove(), text: '나중에' }),
         el('button', { class: 'btn primary', text: '확인', onclick: save })));
@@ -1448,7 +1462,7 @@
     wrap.addEventListener('input', (e) => { if (e.target.matches('input[data-pct]')) e.target.setAttribute('data-touched', '1'); });
     wrap.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); save(); } });
     document.body.append(wrap);
-    setTimeout(() => (iC13 || r12[1]).focus(), 50);
+    setTimeout(() => { const f = iC13 || (r12 && r12[1]) || wrap.querySelector('select[data-gear]'); if (f) f.focus(); }, 50);
   }
 
   // ---------- 일반 악세서리(아이콘) ----------
@@ -1458,6 +1472,39 @@
   function gearOptions() {
     const m = {}; for (const c of GEAR_CELLS) for (const o of optionsOf(c) || []) if (o !== '해당사항 없음') m[o] = c;
     return m;
+  }
+  // 장비창 칸 자리: 왼쪽 2번째 얼굴 상단, 4번째 얼굴 하단, 5번째 귀걸이, 왼쪽·오른쪽 6번째 반지
+  const GEAR_SLOT = { G27: ['좌2'], G28: ['좌4'], G29: ['좌6', '우6'], G30: ['좌5'] };
+  // 다시 물을 일반 악세 칸: 그 자리 아이콘을 못 알아봤거나(처음 보는 아이콘) 비슷한 후보로만 고른 칸. 장비창을 못 찾았으면 네 칸 모두
+  function gearAsk(gear) {
+    if (!gear || !gear.grid) return GEAR_CELLS.map(k => ({ k, why: 'nogrid', thumbs: [] }));
+    const cat = gearOptions(), out = [];
+    for (const k of GEAR_CELLS) {
+      let pick = null;
+      for (const c of gear.cells) if (c.match && cat[c.match.name] === k && (!pick || c.match.d < pick.match.d)) pick = c;
+      if (pick && !pick.match.guess) continue;
+      const unk = gear.cells.filter(c => GEAR_SLOT[k].includes(c.slot) && (!c.match || c.match.guess));
+      if (pick) out.push({ k, why: 'guess', guess: pick.match.name, thumbs: [pick.thumb] });
+      else if (unk.length) out.push({ k, why: 'unknown', thumbs: unk.map(c => c.thumb) });
+    }
+    return out;
+  }
+  function gearRows(asks) {
+    const nogrid = asks.some(a => a.why === 'nogrid');
+    const box = el('div', { class: 'gear-ask' }, el('p', { class: 'ex-sub', text: '일반 악세서리' }),
+      el('p', { class: 'gear-ask-note', text: nogrid ? '사진에서 장비창을 못 찾아서 일반 악세서리를 못 읽었어요. 끼고 있는 걸 골라 주세요.'
+        : '장비창에서 아이콘을 못 알아본 칸이에요. 끼고 있는 걸 골라 주세요. 목록에 없는 거면 해당사항 없음이에요.' }));
+    for (const a of asks) {
+      const s = el('select', { 'data-gear': a.k, 'aria-label': GEAR_NAME[a.k] });
+      for (const o of optionsOf(a.k) || []) s.append(el('option', { value: String(o), text: String(o) }));
+      s.value = a.guess || String(inputs[a.k] ?? '');
+      if (!s.value) s.value = '해당사항 없음';
+      box.append(el('div', { class: 'ex-row gear-ask-row' },
+        el('span', {}, GEAR_NAME[a.k], a.why === 'nogrid' ? null : el('small', { text: a.why === 'guess' ? '비슷한 걸로 골라 뒀어요. 맞는지 봐 주세요' : '못 알아봤어요' })),
+        a.thumbs.length ? el('span', { class: 'gear-ask-ico' }, ...a.thumbs.map(t => el('img', { class: 'gear-ico', src: t, alt: '', width: '32', height: '32' }))) : null,
+        s));
+    }
+    return box;
   }
   let lastGear = null;
   function showGearRows(gear) {
@@ -1565,7 +1612,7 @@
     // 적용 뒤: 무기 공격력을 아직 안 넣었거나 극대화 범위를 못 읽었으면 그것만 다시 물음
     if (pendingExtras) {
       const p = pendingExtras; pendingExtras = null;
-      askExtras({ weapon: !(Number(g('C13')) > 0), range: !p.gotRange && !(Number(g('C12')) > 0) });
+      askExtras({ weapon: !(Number(g('C13')) > 0), range: !p.gotRange && !(Number(g('C12')) > 0), gear: p.gear || [] });
     }
   }
 
