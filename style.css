@@ -1169,7 +1169,8 @@ input.ocr-check:focus { background: #fff !important; }
 .sim-cp span { font-size: 12px; color: var(--mute); }
 .sim-cp b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .sim-delta { margin: 8px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-.sim-delta.up { color: var(--red); } .sim-delta.down { color: var(--blue); }
+.sim-delta.up, .sim-cp b.up, .sim-kv b.up, .sim-st td.up { color: var(--up); }
+.sim-delta.down, .sim-cp b.down, .sim-kv b.down, .sim-st td.down { color: var(--down); }
 .sim-kvs { display: flex; flex-direction: column; margin-top: 10px; }
 .sim-kv { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .sim-kv span { color: var(--sub); } .sim-kv b { font-variant-numeric: tabular-nums; }
@@ -1177,7 +1178,7 @@ input.ocr-check:focus { background: #fff !important; }
 .sim-st { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
 .sim-st th, .sim-st td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
 .sim-st th[scope=row], .sim-st thead th:first-child { text-align: left; font-weight: 500; }
-.sim-st tr.chg td:last-child { color: var(--red); font-weight: 700; }
+.sim-st tr.chg td:last-child { font-weight: 700; }
 .sim-st .sim-st-h th { text-align: left; color: var(--mute); font-size: 12px; padding-top: 10px; }
 .sim-opts-box { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) {
@@ -1187,7 +1188,7 @@ input.ocr-check:focus { background: #fff !important; }
   .sim-opt-r > .sim-opt-c:first-child::before { content: '지금'; grid-column: 1 / -1; font-size: 11px; color: var(--mute); }
   .sim-opt-r > .sim-opt-c:last-child::before { content: '바꿀 것'; grid-column: 1 / -1; font-size: 11px; color: var(--mute); }
 }
-.sim-form select.need { border-color: var(--red); background-color: #fff5f5; }
+.sim-form select.need { border-color: var(--up); background-color: #fff5f5; }
 .sim-miss { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--sub); }
 .sim-bar { display: none; }
 @media (max-width: 1023px) {

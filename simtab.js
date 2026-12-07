@@ -48,7 +48,7 @@
   };
   for (const a of ARMOR) REQ[a.id] = [[a.cur[2], '지금 재련 단계'], [a.nu[0], '바꿀 방어구 종류'], [a.nu[1], '바꿀 강화'], [a.nu[2], '바꿀 재련 단계']];
   const SECS = [
-    { id: 'free', t: '옵션 변화량 직접 입력', note: '목록에 없는 변화(소켓·추가 효과 등)를 직접 넣어요. 늘면 그대로, 줄면 앞에 - 를 붙여요. 퍼센트 칸은 5 = 5%예요' },
+    { id: 'free', t: '옵션 변화량 직접 입력' },
     { id: 'title', t: '칭호', on: 'G22' },
     { id: 'dope', t: '도핑류', on: 'L22' },
     { id: 'force', t: '포스 스킬', on: 'G27' },
@@ -94,6 +94,7 @@
   const get = (c) => S.get(IS, c);
   const txt = (c) => { const v = get(c); return v == null ? '' : String(v).trim(); };
   const num = (v) => typeof v === 'number' && isFinite(v) ? v : null;
+  const dirOf = (d, eps) => d == null || !isFinite(d) || Math.abs(d) <= eps ? '' : d > 0 ? 'up' : 'down';
   const sgnPct = (v, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(d)}%`;
   function compute() { syncAcc(); book = S.book(st); }
 
@@ -163,7 +164,6 @@
   function body(sec) {
     const b = el('div', { class: 'sim-body' });
     if (sec.id === 'free') {
-      b.append(el('p', { class: 'av-hint', text: sec.note }));
       for (const g of FREE) b.append(el('div', { class: 'sim-free' }, ...g.map(([c, l, p]) => el('label', { class: 'sim-f' }, lab(l), el('span', { class: 'sim-fin' }, numIn(c, { aria: '' }), p ? el('span', { class: 'suffix', text: '%' }) : null)))));
     } else if (sec.id === 'title') {
       b.append(pair('칭호', show('E24'), sel('G24')), pair('스위칭 칭호', show('E25'), sel('G25')));
@@ -277,21 +277,23 @@
     const msg = miss.length ? '' : txt('K18').replace(/^[A-Z]{1,3}\d+:\s*/, '');
     const cpBox = el('div', { class: 'sim-cp' },
       el('div', {}, el('span', { text: '지금' }), el('b', { text: before != null ? fmtInt(before) : '—' })),
-      el('div', {}, el('span', { text: '바꾸면' }), el('b', { text: after != null ? fmtInt(after) : '—' })));
+      el('div', {}, el('span', { text: '바꾸면' }), el('b', { class: after != null && before ? dirOf(after - before, 0.5) : '', text: after != null ? fmtInt(after) : '—' })));
     r.append(cpBox);
     if (after != null && before) {
       const d = after - before, same = Math.abs(d) < 0.5;
       r.append(el('p', { class: 'sim-delta ' + (same ? '' : d > 0 ? 'up' : 'down'), text: same ? '지금과 같아요' : `${d > 0 ? '▲' : '▼'} ${fmtInt(Math.abs(d))} (${sgnPct(d / before)})` }));
     }
     if (msg) r.append(el('p', { class: 'av-warn', text: msg }));
-    const row = (k, v) => v ? el('div', { class: 'sim-kv' }, el('span', { text: k }), el('b', { text: v })) : null;
+    // 오르면 빨강(up), 내리면 파랑(down)
+    const row = (k, v, cls) => v ? el('div', { class: 'sim-kv' }, el('span', { text: k }), el('b', { class: cls || '', text: v })) : null;
     const pc = (c) => { const v = num(get(c)); return v == null ? '' : sgnPct(v); };
+    const pcRow = (k, c) => row(k, pc(c), dirOf(num(get(c)), 0.00005));
     const o17 = num(get('O17'));
     r.append(el('div', { class: 'sim-kvs' },
-      row('DPS 상승량', pc('K13')), row('스킬 사용 가동률', pc('O13')),
-      row(`${txt('K16') || '강렬스킬'} 실뎀`, pc('K17')), row(`${txt('L16') || '초월스킬'} 실뎀`, pc('L17')),
-      row('HP 50% 초과 적', pc('N15')), row('HP 50% 이하 적', pc('N17')),
-      row('강렬 : 초월 점유율', txt('M17')), row('쿨가속', o17 != null ? `${o17.toFixed(2)}배와 같은 성능` : ''),
+      pcRow('DPS 상승량', 'K13'), pcRow('스킬 사용 가동률', 'O13'),
+      pcRow(`${txt('K16') || '강렬스킬'} 실뎀`, 'K17'), pcRow(`${txt('L16') || '초월스킬'} 실뎀`, 'L17'),
+      pcRow('HP 50% 초과 적', 'N15'), pcRow('HP 50% 이하 적', 'N17'),
+      row('강렬 : 초월 점유율', txt('M17')), row('쿨가속', o17 != null ? `${o17.toFixed(2)}배와 같은 성능` : '', o17 != null ? dirOf(o17 - 1, 0.005) : ''),
       row('교체 항목', `${txt('V6')} ${txt('W6') || 0}개`)));
     // 스탯 비교(시트 AJ~AP)
     const det = el('details', { class: 'sim-stats' }, el('summary', { text: '스탯 비교 (교체 전 → 후)' }));
@@ -302,7 +304,9 @@
       const f = (v) => v == null || v === '' ? '' : typeof v !== 'number' ? String(v) : rr <= 13 ? fmtInt(v) : (v * 100).toFixed(2) + '%';
       if (a == null && b2 == null) { tb.append(el('tr', { class: 'sim-st-h' }, el('th', { colspan: '3', scope: 'colgroup', text: name }))); continue; }
       const ch = f(a) !== f(b2);
-      tb.append(el('tr', { class: ch ? 'chg' : '' }, el('th', { scope: 'row', text: name }), el('td', { text: f(a) }), el('td', { text: f(b2) })));
+      // 바뀐 줄: 수치가 오르면 빨강, 내리면 파랑(숫자가 아니면 굵게만)
+      const dir = ch && typeof a === 'number' && typeof b2 === 'number' ? dirOf(b2 - a, 0) : '';
+      tb.append(el('tr', { class: ch ? 'chg' : '' }, el('th', { scope: 'row', text: name }), el('td', { text: f(a) }), el('td', { class: dir, text: f(b2) })));
     }
     det.append(el('table', { class: 'sim-st' }, el('thead', null, el('tr', null, el('th', { scope: 'col', text: '스탯' }), el('th', { scope: 'col', text: '교체 전' }), el('th', { scope: 'col', text: '교체 후' }))), tb));
     r.append(det);
