@@ -691,10 +691,52 @@
       document.head.append(s);
     }).then((ok) => {
       swWait = null; swState = ok ? 'ready' : 'error';
-      if (ok) { wb = new E.Workbook(M); baseWb = new E.Workbook(M); cpWb = simWb = labWb = null; applyInputs(); applyBase(); }
+      if (ok) { wb = new E.Workbook(M); baseWb = new E.Workbook(M); cpWb = simWb = labWb = itemWb = null; applyInputs(); applyBase(); }
       refresh(); return ok;
     });
     return swWait;
+  }
+  // ---------- 아이템 시뮬레이터: 하의 스위칭 계산식 위에 시뮬레이터 계산식(model_sim.js)을 더함 ----------
+  let simState = 'none', simWait = null, itemWb = null;
+  const SIM_DV = {}; // 시뮬레이터 칸 → 드롭다운 정의
+  // 받은 조각(model_sim.js, model_sim2.js)을 다 확인한 뒤에만 한꺼번에 더함: 하나라도 빠지면 계산식을 안 바꿈
+  function mergeSim(parts) {
+    try {
+      if (!parts.length || parts.some(D => !D || !D.sheets || !D.meta || D.meta.base !== (M.meta && M.meta.version))) return false;
+      const need = parts[0].meta.parts || 1; if (parts.length < need) return false;
+      for (const D of parts) {
+        for (const [sh, cells] of Object.entries(D.sheets)) Object.assign(M.sheets[sh] || (M.sheets[sh] = {}), cells);
+        for (const d of D.validations || []) for (const c of d.cells) SIM_DV[c] = d;
+        Object.assign(M.meta, D.meta.over || {});
+      }
+      return true;
+    } catch (e) { console.error(e); return false; }
+  }
+  function loadSimPart(src) {
+    return new Promise((res) => {
+      const s = document.createElement('script'); s.src = src;
+      s.onload = () => { const D = window.SIL_MODEL_SIM; try { delete window.SIL_MODEL_SIM; } catch (e) { window.SIL_MODEL_SIM = undefined; } s.remove(); res(D || null); };
+      s.onerror = () => { s.remove(); res(null); };
+      document.head.append(s);
+    });
+  }
+  function ensureSim() {
+    if (simState === 'ready') return Promise.resolve(true);
+    if (simWait) return simWait;
+    simState = 'loading';
+    const srcs = [].concat(window.SIL_SIM_SRC || ['model_sim.js', 'model_sim2.js']);
+    simWait = ensureSw().then(async (ok) => {
+      if (!ok) return false;
+      const parts = [];
+      for (const src of srcs) { const D = await loadSimPart(src); if (!D) return false; parts.push(D); } // 차례로: 둘 다 같은 이름(SIL_MODEL_SIM)으로 들어옴
+      return mergeSim(parts);
+    }).then((ok) => {
+      simWait = null; simState = ok ? 'ready' : 'error';
+      // 칸이 바뀌었으니 계산을 처음부터(예전 결과를 기억한 통합문서는 버림)
+      if (ok) { wb = new E.Workbook(M); baseWb = new E.Workbook(M); cpWb = simWb = labWb = itemWb = null; applyInputs(); applyBase(); }
+      refresh(); return ok;
+    });
+    return simWait;
   }
   const SW_MSG = { '양쪽 재련 단계와 이하용 하의 종류·강화를 확인하세요.': '두 하의의 재련 단계와 역강배 바지의 종류·강화를 골라 주세요',
     '하의 입력과 옵션을 확인하세요.': '하의 옵션 칸을 확인해 주세요',
@@ -1737,6 +1779,28 @@
     rankInputs: () => Object.assign({}, inputs, { _calc: CALC_VER }),
     // 이 세팅(전직)의 주 공격력이 물리인지 마법인지: 시트 계산('현재·교체 후 계산' C193)
     atkTypeOf: (inp) => { try { if (!inp || !inp.C6) return null; if (!labWb) labWb = new E.Workbook(M); labWb.assign(sheetInputs(migrateV2(Object.assign({}, inp)))); return atkType(labWb); } catch (e) { return null; } },
+    // 아이템 시뮬레이터: 계산식 받기, 시뮬레이터용 통합문서(지금 계산기 입력 + 시뮬레이터 칸), 드롭다운 목록
+    sim: {
+      ensure: () => ensureSim(),
+      state: () => simState,
+      inputs: () => (M.meta && M.meta.simInputs) || {},
+      book(simIn) {
+        if (!itemWb) itemWb = new E.Workbook(M);
+        const o = sheetInputs(inputs);
+        for (const [c, v] of Object.entries(simIn || {})) o['<Items Simulator>!' + c] = v;
+        itemWb.assign(o);
+        return itemWb;
+      },
+      get: (sh, c) => { if (!itemWb) return null; const v = itemWb.get(sh, c); return E.isErr(v) ? null : v; },
+      def: (c) => { const d = (M.sheets['<Items Simulator>'] || {})[c]; return d && 'v' in d ? d.v : null; },
+      options(c) {
+        const d = SIM_DV[c]; if (!d || d.type !== 'list' || !itemWb) return null;
+        if (d.options) return d.options.slice();
+        const m = itemWb.rangeValue(itemWb.makeRange(d.source[0], d.source[1]));
+        const vals = (m instanceof E.Matrix ? m.flat() : [m]).filter(v => v !== null && v !== '' && !E.isErr(v));
+        return [...new Set(vals)];
+      },
+    },
     calcVer: () => CALC_VER,
     rankCp: () => { const v = cpOf(wb); return typeof v === 'number' ? Math.round(v) : NaN; },
     customShare: () => inputs.A_B4 === true,
