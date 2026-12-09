@@ -1723,9 +1723,19 @@
   const SKIP_EDIT = new Set(['ZB1', 'ZB2', 'ZB3', 'C12', 'C13', 'G34', 'H34', 'J31', 'L31', 'J32', 'L32', 'J33', 'L33', 'J34', 'L34', 'A_B4', 'A_B5', 'A_B6', 'A_B7', 'A_E4', 'A_E5', 'A_H4', 'A_H5', 'A_K4', 'A_K5', '_key', '_eq', '_v', '_s35', ...SW_CELLS]); // 사진에 없는 값(직접 넣는 값)은 '손으로 고침'으로 치지 않음
   // 지금 세팅에서 몇 칸만 바꿨을 때의 실투력(화면·저장값은 그대로). 아바타 추천을 실투력으로 다시 줄 세울 때 씀
   let simWb = null;
+  // 강렬·초월 점유율을 '강초뎀 적용 이후'로 넣었으면 시트는 지금 스뎀으로 되돌린 사용 비중(고급사용자모드 B54·B55)을 구해 두고,
+  // 소켓·아이템을 바꿔 보는 계산(소켓 최적화, 아이템 시뮬레이터)에서는 그 비중을 그대로 둔 채 바뀐 강렬·초월 스뎀만 넣음.
+  // 그래서 여기서도 지금 세팅의 B54·B55를 고정함(점유율 입력 자체를 바꿔 보는 경우는 빼고)
+  const SHARE_IN = ['A_B4', 'A_B5', 'A_B6', 'A_B7'];
+  function sharePin(over) {
+    const o = {};
+    if (over && SHARE_IN.some(k => k in over)) return o;
+    for (const a of ['B54', 'B55']) { let v; try { v = wb.get('고급사용자모드', a); } catch (e) { v = null; } if (typeof v === 'number' && isFinite(v)) o['고급사용자모드!' + a] = v; }
+    return o;
+  }
   function cpWith(over) {
     if (!simWb) simWb = new E.Workbook(M);
-    simWb.assign(sheetInputs(Object.assign({}, inputs, over || {})));
+    simWb.assign(Object.assign(sheetInputs(Object.assign({}, inputs, over || {})), sharePin(over)));
     const v = cpOf(simWb); return typeof v === 'number' ? v : NaN;
   }
   // 관리자 화면용: 올린 계산기 값을 탭 순서대로 이름·보기 좋은 값으로(한 줄에 두 칸인 항목은 한 줄로 묶음)
