@@ -192,7 +192,7 @@
     box.append(el('div', { class: 'sk-cp' },
       el('div', null, el('span', { text: '현재 실투력' }), el('b', { text: fmtInt(res.cpNow) })),
       el('div', null, el('span', { text: '추천 실투력' }), el('b', { text: fmtInt(res.cpNew) })),
-      el('div', null, el('span', { text: '변화' }), el('b', { class: d > 5e-6 ? 'up' : d < -5e-6 ? 'down' : '', text: `${d >= 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(2)}%` }))));
+      el('div', null, el('span', { text: '변화' }), el('b', { class: d > 5e-8 ? 'up' : d < -5e-8 ? 'down' : '', text: `${d >= 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(5)}%` }))));
     // 추천 배분(방어구 기준 칸 수)
     const t1 = el('table', { class: 'opt-table sk-table' }, el('thead', null, el('tr', null, el('th', { scope: 'col', text: '옵션' }), el('th', { scope: 'col', text: '한 칸' }), el('th', { scope: 'col', text: '추천 칸 수' }), el('th', { scope: 'col', text: '수치 합계' }))));
     const b1 = el('tbody'); t1.append(b1);
