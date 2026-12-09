@@ -511,6 +511,35 @@
         atkAll = atkAll.concat(r2.atk || []);
       }
     }
+    // 창 안 가운데 줄을 못 읽은 경우(예: 옆에 붙은 다른 창 글자와 줄이 섞여 '극대화'가 'ㅋ 대 화'로 깨짐):
+    // 상세 스탯 창 폭만큼만 잘라 읽기, 배율 1.35배·1.7배로 읽기를 차례로 해 보고, 두 번 같은 값이 나온 칸만 채움
+    // (한 번만 읽힌 값은 앞자리가 빠지는 등 틀릴 수 있어서 안 씀). 대부분 칸을 읽었을 때만(상세 스탯 창이 맞을 때)
+    if (auto && used && !opts.noVerify) {
+      const CORE = ['C11', 'C14', 'C15', 'C17', 'C18', 'C19', 'C20', 'C21', 'C22', 'C24', 'C25', 'C26', 'C29', 'C30', 'C31', 'C32', 'C33'];
+      let miss = CORE.filter(c => !found[c]);
+      if (miss.length && CORE.length - miss.length >= 8) {
+        onProgress && onProgress({ tag: 'kor', status: '빠진 칸을 한 번 더 읽는 중', progress: 0 });
+        const eq = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+        const plan = [];
+        if (pitch && used.w > pitch * 26.5) plan.push([{ x: used.x, y: used.y, w: pitch * 26, h: used.h }, null]); // 창 폭 ≈ 줄 간격 23~24배
+        plan.push([used, pre._scale * 1.35], [used, pre._scale * 1.7]);
+        const reads = [], tight = plan[0][1] === null;
+        for (const [rect, sc] of plan) {
+          const r5 = await recognize(src, rect, null, sc ? { scale: sc, noVerify: true } : { noVerify: true });
+          reads.push(r5.found); atkAll = atkAll.concat(r5.atk || []);
+          if (reads.length < 2) continue;
+          for (const k of miss) {
+            // 창 폭만 잘라 읽은 값(원래 배율)이 있으면 그 값과 같은 값만 씀: 흐린 사진은 배율을 키우면 앞자리를 똑같이 빼먹기도 해서(30.50% → 0.50%)
+            const vals = (tight ? (reads[0][k] ? [reads[0][k]] : []) : reads.map(f => f[k]).filter(Boolean));
+            const others = reads.slice(tight ? 1 : 0).map(f => f[k]).filter(Boolean);
+            const hit = vals.find(a => (tight ? others : vals).filter(b => b !== a && eq(a.value, b.value)).length >= 1);
+            if (hit) found[k] = Object.assign({}, hit, { score: Math.min(hit.score, 0.79), refill: true }); // '확인 필요'로 보이게
+          }
+          miss = miss.filter(c => !found[c]);
+          if (!miss.length) break;
+        }
+      }
+    }
     Object.defineProperty(found, 'atk', { value: atkAll, enumerable: false, configurable: true });
     const atkV = atkOf();
     if (!rng) rng = findRangeMax(rows, atkV) || findRangeMax(allRows, atkV);
@@ -592,7 +621,7 @@
     // 셋 중 두 번 같은(형식이 멀쩡한) 값을 씀(점수는 낮춰 '확인 필요'로). 앞자리 '1'이 빠지는 실수(117.02% → 17.02%)를 잡음.
     // 맞는 값이 안 나오면 처음 값 그대로
     if (!small && !opts.noVerify && used) {
-      const lowK = Object.keys(found).filter(k => k !== 'C12' && k !== 'C35' && found[k] && found[k].score < 0.8 && !(k === 'C11' && found[k].fromRange));
+      const lowK = Object.keys(found).filter(k => k !== 'C12' && k !== 'C35' && found[k] && found[k].score < 0.8 && !(k === 'C11' && found[k].fromRange) && !found[k].refill);
       if (lowK.length) {
         onProgress && onProgress({ tag: 'kor', status: '흐린 칸을 한 번 더 읽는 중', progress: 0 });
         const readAt = async (m) => (await recognize(src, used, null, { scale: pre._scale * m, noVerify: true })).found;
