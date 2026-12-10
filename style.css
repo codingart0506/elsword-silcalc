@@ -1158,6 +1158,8 @@ input.ocr-check:focus { background: #fff !important; }
 .sim-f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .sim-fin { display: flex; align-items: center; gap: 4px; }
 .sim-num { width: 100%; min-width: 0; }
+.sim-val { display: block; min-width: 0; }
+.sim-val > select, .sim-val > input { width: 100%; min-width: 0; }
 .sim-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .sim-opt-h { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 12px; color: var(--mute); }
 .sim-opt-r { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

@@ -3,6 +3,8 @@
 (function (root) {
   'use strict';
   const APP = root.SilApp;
+  const CART = APP && APP.cart || null; // 카트리지 이름·단계 보기 글자(계산기 탭과 같은 표기)
+  const MANUAL_V = '\u0000manual'; // 목록의 '직접 입력…' 항목 값
   if (!APP || !APP.sim || typeof document === 'undefined') return;
   const { el, fmtInt } = APP;
   const S = APP.sim, IS = '<Items Simulator>';
@@ -97,22 +99,37 @@
   const dirOf = (d, eps) => d == null || !isFinite(d) || Math.abs(d) <= eps ? '' : d > 0 ? 'up' : 'down';
   const sgnPct = (v, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(d)}%`;
   // 시트 입력 칸만 넘김(지금 값을 보여 주는 수식 칸은 덮어쓰지 않음)
-  function compute() { syncAcc(); const I = S.inputs(), o = {}; for (const [c, v] of Object.entries(st)) if (c in I) o[c] = v; book = S.book(o); }
+  function compute() { syncAcc(); const I = S.inputs(), o = {}; for (const [c, v] of Object.entries(st)) if (c in I) o[c] = (typeof v === 'string' && /^-?(\d+(\.\d*)?|\.\d+)$/.test(v)) ? Number(v) : v; book = S.book(o); }
 
   // ---------- 입력 칸 ----------
   const kindOf = (c) => S.inputs()[c];
   // 목록 칸: 시트 드롭다운 그대로(다른 칸에 따라 바뀜). 빈칸 = 그대로/비움
   function sel(c, opt = {}) {
     const s = el('select', { 'data-sim': c, 'aria-label': opt.aria || '' });
-    s.onchange = () => { const v = s.selectedOptions[0] && s.selectedOptions[0]._v; put(c, v === undefined ? s.value : v); changed(); };
+    s.onchange = () => {
+      const v = s.selectedOptions[0] && s.selectedOptions[0]._v;
+      if (v === MANUAL_V && opt.onManual) { opt.onManual(); return; }
+      put(c, v === undefined ? s.value : v); changed();
+    };
     s._fill = () => {
       const cur = st[c];
+      s.hidden = !!(opt.direct && opt.direct());
       const list = (S.options(c) || []).filter(opt.filter || (() => true));
+      // 카트리지 이름·단계는 계산기 탭처럼 효과를 같이 보여 줌(값은 시트 이름 그대로)
+      const cartNames = !!(opt.cart && opt.cart() && CART), lvType = opt.lvType ? opt.lvType() : null;
+      const text = (o) => cartNames ? CART.label(o) : (lvType && CART) ? CART.level(lvType, o) : String(o);
       s.textContent = '';
       const blank = el('option', { value: '', text: opt.blank || '—' }); blank._v = ''; s.append(blank);
       let hit = cur === '' || cur == null;
-      for (const o of list) { const n = el('option', { value: String(o), text: String(o) }); n._v = o; s.append(n); if (String(o) === String(cur)) hit = true; }
-      if (!hit) { const n = el('option', { value: String(cur), text: `${cur} (목록에 없음)` }); n._v = cur; s.append(n); }
+      const groups = cartNames ? CART.groups.map(t => el('optgroup', { label: t })) : null;
+      for (const o of list) {
+        const n = el('option', { value: String(o), text: text(o) }); n._v = o;
+        if (groups) { const gi = CART.group(o); if (gi < 0) s.append(n); else groups[gi].append(n); } else s.append(n);
+        if (String(o) === String(cur)) hit = true;
+      }
+      if (groups) for (const gr of groups) if (gr.childElementCount) s.append(gr);
+      if (!hit) { const n = el('option', { value: String(cur), text: `${text(cur)} (목록에 없음)` }); n._v = cur; s.append(n); }
+      if (opt.manual && opt.manual()) { const n = el('option', { value: MANUAL_V, text: '직접 입력…' }); n._v = MANUAL_V; s.append(n); }
       s.value = cur == null ? '' : String(cur);
     };
     s._fill();
@@ -123,10 +140,31 @@
     i.value = st[c] == null ? '' : String(st[c]);
     i.oninput = () => {
       const t = i.value.trim().replace(/^\+/, '');
-      if (t === '' || /^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) { i.classList.remove('bad'); put(c, t === '' ? '' : t); changed(); } else i.classList.add('bad');
+      if (t === '' || /^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) { i.classList.remove('bad'); put(c, t === '' ? '' : opt.map ? opt.map(t) : t); changed(); } else i.classList.add('bad');
     };
-    i._fill = () => { if (document.activeElement !== i) i.value = st[c] == null ? '' : String(st[c]); };
+    if (opt.onBlur) i.addEventListener('blur', () => opt.onBlur(i));
+    i._fill = () => { if (opt.direct) i.hidden = !opt.direct(); if (document.activeElement !== i) i.value = st[c] == null ? '' : String(st[c]); };
+    if (opt.direct) i.hidden = !opt.direct();
     return i;
+  }
+  // 옵션 줄 수치 칸: 시트가 '직접 적는 수치'로 받는 범주(옵션변환·칩·회로·소켓·추가 효과 등)는 숫자 칸, 카트리지 단계처럼 목록이 있으면 고르는 칸
+  // 목록이 있는 칸(강수 수치·카트리지 단계 등)도 '직접 입력…'을 고르면 숫자 칸으로 바꿔 적을 수 있음. 비우고 나가면 다시 목록
+  const MANUAL = new Set();
+  function valIn(c, opt = {}) {
+    const kind = () => S.entry(c);
+    const list = () => S.options(c) || [];
+    const typedOff = () => { const v = st[c]; return v !== '' && v != null && /^-?\d/.test(String(v)) && !list().some(o => String(o) === String(v)); };
+    const direct = () => { const k = kind(); return k === 'entry-direct' || (typeof k === 'string' && /^entry-/.test(k) && k !== 'entry-none' && (MANUAL.has(c) || typedOff())); };
+    // 카트리지 단계는 3처럼 적으면 시트 목록 이름(3레벨)으로 맞춤
+    const map = (t) => { const hit = list().find(o => new RegExp('^' + t.replace('.', '\\.') + '\\s*레벨$').test(String(o))); return hit != null ? hit : t; };
+    let i = null;
+    const s = sel(c, Object.assign({}, opt, {
+      direct,
+      manual: () => { const k = kind(); return typeof k === 'string' && /^entry-/.test(k) && k !== 'entry-none' && k !== 'entry-direct' && list().length > 0; },
+      onManual: () => { MANUAL.add(c); put(c, ''); refill(); if (i) i.focus(); },
+    }));
+    i = numIn(c, { aria: opt.aria, ph: '수치', direct, map, onBlur: (inp) => { if (inp.value.trim() === '' && kind() !== 'entry-direct' && MANUAL.has(c)) { MANUAL.delete(c); refill(); } } });
+    return el('span', { class: 'sim-val' }, s, i);
   }
   function chk(c, label) {
     const i = el('input', { type: 'checkbox', 'data-sim': c });
@@ -149,8 +187,16 @@
     const showN = Math.min(rows.length, Math.max(3, n + 1, minN || 0));
     box.append(el('div', { class: 'sim-opt-h' }, el('span', { text: '지금 (범주 · 옵션 · 수치)' }), el('span', { text: '바꿀 것' })));
     rows.slice(0, showN).forEach((r) => {
-      const curP = curShowOnly ? el('div', { class: 'sim-opt-c' }, ...cols.map(c => show(c + r))) : el('div', { class: 'sim-opt-c' }, ...cols.map((c, k) => sel(c + r, { aria: `지금 ${r - rows[0] + 1}번 줄 ${['범주', '옵션', '수치'][k]}` })));
-      const nuP = el('div', { class: 'sim-opt-c' }, ...nuCols.map((c, k) => sel(c + r, { aria: `바꿀 것 ${r - rows[0] + 1}번 줄 ${['범주', '옵션', '수치'][k]}`, blank: k === 0 ? '— 그대로' : '—' })));
+      // 범주가 카트리지면 옵션 칸은 카트리지 이름(효과를 같이), 수치 칸은 단계(게임에 보이는 수치를 같이)
+      const cell = (cs, k, aria, blank) => {
+        const c = cs[k] + r, catC = cs[0] + r, optC = cs[1] + r;
+        const isCart = () => /카트리지/.test(String(st[catC] || ''));
+        if (k === 1) return sel(c, { aria, blank, cart: isCart });
+        if (k === 2) return valIn(c, { aria, blank, lvType: () => (isCart() ? st[optC] : null) });
+        return sel(c, { aria, blank });
+      };
+      const curP = curShowOnly ? el('div', { class: 'sim-opt-c' }, ...cols.map(c => show(c + r))) : el('div', { class: 'sim-opt-c' }, ...cols.map((c, k) => cell(cols, k, `지금 ${r - rows[0] + 1}번 줄 ${['범주', '옵션', '수치'][k]}`)));
+      const nuP = el('div', { class: 'sim-opt-c' }, ...nuCols.map((c, k) => cell(nuCols, k, `바꿀 것 ${r - rows[0] + 1}번 줄 ${['범주', '옵션', '수치'][k]}`, k === 0 ? '— 그대로' : '—')));
       box.append(el('div', { class: 'sim-opt-r' }, curP, nuP));
     });
     if (showN < rows.length) {
@@ -299,6 +345,17 @@
     renderForm(); changed();
   }
 
+  // 시트 안내 문구에 나오는 칸 주소(예: M50)를 화면 이름으로: '무기 옵션 1번 줄 바꿀 수치'
+  function cellName(col, row) {
+    const part = (cols, i) => (cols.indexOf(col) >= 0 ? `${i === 0 ? '지금' : '바꿀'} ${['범주', '옵션', '수치'][cols.indexOf(col)]}` : null);
+    const optRow = (name, r0, cur, nu) => { const n = row - r0 + 1; const p = part(cur, 0) || part(nu, 1); return p ? `${name} 옵션 ${n}번 줄 ${p}` : null; };
+    if (row >= 50 && row <= 59) return optRow('무기', 50, ['F', 'G', 'I'], ['J', 'K', 'M']);
+    if (row >= 76 && row <= 85) for (const a of ARMOR) { const r = optRow('방어구 ' + a.t, 76, a.oc, a.on2); if (r) return r; }
+    if (row >= 93 && row <= 102) return optRow('HP 50% 이하용 하의', 93, [], ['S', 'T', 'V']);
+    for (const list of Object.values(REQ)) for (const [c, nm] of list) if (c === col + row) return nm;
+    return null;
+  }
+
   // ---------- 화면 ----------
   const open = new Set(['free']);
   function renderForm() {
@@ -341,7 +398,7 @@
     if (miss.length) {
       r.append(el('p', { class: 'av-warn', text: '아래 칸을 골라야 계산돼요' }), el('ul', { class: 'sim-miss' }, ...miss.map(m => el('li', { text: m }))));
     }
-    const msg = miss.length ? '' : txt('K18').replace(/^[A-Z]{1,3}\d+:\s*/, '');
+    const msg = miss.length ? '' : txt('K18').replace(/^[A-Z]{1,3}\d+:\s*/, '').replace(/\b([A-Z]{1,2})(\d{2,3})\b/g, (m0, col, row) => cellName(col, +row) || m0);
     const cpBox = el('div', { class: 'sim-cp' },
       el('div', {}, el('span', { text: '지금' }), el('b', { text: before != null ? fmtInt(before) : '—' })),
       el('div', {}, el('span', { text: '바꾸면' }), el('b', { class: after != null && before ? dirOf(after - before, 0.5) : '', text: after != null ? fmtInt(after) : '—' })));

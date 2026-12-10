@@ -410,6 +410,7 @@
     '클래식 카트리지 Type - 3': [null, null, 2], '클래식 카트리지 Type - 4': [null, null, 2], '클래식 카트리지 Type - 5': [null, null, 2],
   };
   const CART_GROUP = ['상세 스탯에 바로 들어가요', '조건부·지원 효과', '실투력과 상관없어요'];
+  const SIM_CART = { '오버플로우': '하이퍼 [오버플로우]', '엑셀레이션': '하이퍼 [엑셀레이션]', '서플라이': '하이퍼 [서플라이]' };
   // 카트리지 종류 목록: 없음을 맨 위에, 나머지는 묶음별로
   function fillCartOptions(node, opts, a) {
     const groups = CART_GROUP.map(t => el('optgroup', { label: t })), rest = [], order = Object.keys(CART_NAME);
@@ -699,6 +700,7 @@
   // ---------- 아이템 시뮬레이터: 하의 스위칭 계산식 위에 시뮬레이터 계산식(model_sim.js)을 더함 ----------
   let simState = 'none', simWait = null, itemWb = null;
   const SIM_DV = {}; // 시뮬레이터 칸 → 드롭다운 정의
+  const ENTRY_ROW = {}; // 수치 칸 목록 → '교체 변동값' O행
   // 받은 조각(model_sim.js, model_sim2.js)을 다 확인한 뒤에만 한꺼번에 더함: 하나라도 빠지면 계산식을 안 바꿈
   function mergeSim(parts) {
     try {
@@ -1803,6 +1805,26 @@
       },
       get: (sh, c) => { if (!itemWb) return null; const v = itemWb.get(sh, c); return E.isErr(v) ? null : v; },
       def: (c) => { const d = (M.sheets['<Items Simulator>'] || {})[c]; return d && 'v' in d ? d.v : null; },
+      // 옵션 줄 수치 칸의 입력 방식(시트 '교체 변동값' O열): entry-direct면 목록 없이 수치를 직접 적는 칸,
+      // entry-cartridge-level이면 카트리지 단계 목록. 수치 칸 목록 → '선택 목록' 칸 → '교체 변동값' O행 순서로 찾아 둠
+      entry(c) {
+        const d = SIM_DV[c]; if (!d || !d.source || !itemWb) return null;
+        const key = d.source.join('!');
+        if (!(key in ENTRY_ROW)) {
+          let row = null;
+          try {
+            const [sh, rg] = d.source, f = ((M.sheets[sh] || {})[rg.split(':')[0]] || {}).f || '';
+            const m = /'선택 목록'!\$?([A-Z]+)\$?(\d+)/.exec(f);
+            const f2 = m ? (((M.sheets['선택 목록'] || {})[m[1] + m[2]] || {}).f || '') : '';
+            const m2 = /'교체 변동값'!\$?O\$?(\d+)/.exec(f2);
+            if (m2) row = +m2[1];
+          } catch (e) { row = null; }
+          ENTRY_ROW[key] = row;
+        }
+        const row = ENTRY_ROW[key]; if (!row) return null;
+        const v = itemWb.get('교체 변동값', 'O' + row);
+        return typeof v === 'string' ? v : null;
+      },
       options(c) {
         const d = SIM_DV[c]; if (!d || d.type !== 'list' || !itemWb) return null;
         if (d.options) return d.options.slice();
@@ -1810,6 +1832,13 @@
         const vals = (m instanceof E.Matrix ? m.flat() : [m]).filter(v => v !== null && v !== '' && !E.isErr(v));
         return [...new Set(vals)];
       },
+    },
+    // 카트리지 이름·단계 보기 글자(계산기 탭과 같은 표기). 시뮬레이터 시트는 '하이퍼 [오버플로우]' 대신 '오버플로우'처럼 적어서 같이 맞춤
+    cart: {
+      label(o) { const s0 = String(o); if (s0 === '미장착') return '미장착'; if (s0 === NONE) return '없음'; const m = CART_NAME[SIM_CART[s0] || s0]; return !m || !m[0] ? s0 : m[1] ? `${m[0]} (${m[1]})` : m[0]; },
+      group(o) { const s0 = String(o); if (s0 === '미장착' || s0 === NONE) return -1; const m = CART_NAME[SIM_CART[s0] || s0]; return m ? m[2] : 1; },
+      groups: CART_GROUP,
+      level(type, o) { const lv = parseInt(String(o), 10); if (!(lv > 0)) return String(o); const t = SIM_CART[String(type)] || String(type || ''); const v = cartLevelText(t, lv); return v ? `${v} (${lv}단계)` : lv + '단계'; },
     },
     calcVer: () => CALC_VER,
     rankCp: () => { const v = cpOf(wb); return typeof v === 'number' ? Math.round(v) : NaN; },
