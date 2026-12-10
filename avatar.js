@@ -132,7 +132,15 @@
     return Object.entries(byName).map(([n, d]) => ({ n, d })).sort((a, b) => a.d - b.d);
   }
   async function recognizeArmor(canvas, grid, k) {
-    const lib = await loadGear2(k);
+    let lib = await loadGear2(k);
+    // 한벌 아바타 아이콘이 적은 캐릭터(키림: 코보덱스에 결투사 예복만 있음): 투명 아바타처럼 캐릭터와 상관없이 같은 아이콘은
+    // 다른 캐릭터(이브) 것으로도 맞춰 봄
+    if ((lib.s || []).length < 5 && k !== 4) {
+      try {
+        const ref = await loadGear2(4), have = new Set((lib.s || []).map(x => x[0]));
+        lib = Object.assign({}, lib, { s: (lib.s || []).concat((ref.s || []).filter(x => !have.has(x[0]))) });
+      } catch (e) { /* 그대로 */ }
+    }
     const P = grid.pitch, left = grid.cells.filter(c => c.slot[0] === '좌');
     if (!left.length) return null;
     const ax = left[0].x, ay = Math.min(...left.map(c => c.y)), S = 1.2381 * P, top = ay - 1.9762 * P, avx = ax - 13.2857 * P;
@@ -200,7 +208,7 @@
     const boxes = slotBoxes(gear.grid); if (!boxes) return { ok: false, why: '장비창 칸 위치를 못 잡았어요' };
     const bg = bgColor(canvas, boxes);
     let cand = charsOfClass((gear.cls && gear.cls.match && gear.cls.match.name) || APP.cls());
-    // 배경색 견본이 없는 캐릭터(키림: 아직 스샷이 없음)는 배경색으로는 안 고름. 전직으로만 찾음
+    // 배경색 견본이 없는 캐릭터는 배경색으로는 안 고름. 전직으로만 찾음(키림은 엑시투스 스샷으로 견본을 넣음)
     const byBg = bg ? A.charNames.map((n, k) => A.bg[k] ? { k, d: Math.hypot(...A.bg[k].map((v, j) => v - bg[j])) } : null).filter(Boolean).sort((a, b) => a.d - b.d) : [];
     if (!cand) cand = byBg.length ? [byBg[0].k] : null;
     else if (cand.length > 1 && byBg.length) cand = [byBg.find(x => cand.includes(x.k)).k];

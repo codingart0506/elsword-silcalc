@@ -552,6 +552,11 @@
     if (rng) {
       const rk = /마\s*법/.test(rng.text) ? '마법' : /물\s*리/.test(rng.text) ? '물리' : null;
       const fit = (v) => rng.value >= v * 0.95 && rng.value <= v * 3;
+      // '살펴보기' 창은 숫자 뒤에 ▲▼(내 스탯과 비교)가 붙는데, 이걸 숫자로 읽어 공격력 끝에 한 자리가 더 붙는 경우(138710▲ → 1387104):
+      // 범위와 안 맞고 끝자리를 떼면 맞으면 뗀 값을 씀('확인 필요')
+      const cut = (a) => a && (!rk || !a.kind || a.kind === rk) && !fit(a.value) && a.value >= 1e5 && fit(Math.floor(a.value / 10));
+      for (const a of atkAll.slice()) if (cut(a)) atkAll.push(Object.assign({}, a, { value: Math.floor(a.value / 10), score: Math.min(a.score, 0.79), cut: true }));
+      if (cut(found.C11)) found.C11 = Object.assign({}, found.C11, { value: Math.floor(found.C11.value / 10), score: Math.min(found.C11.score, 0.79), cut: true });
       if (rk) {
         for (const a of atkAll) if (a.kind === rk && !fit(a.value)) a.score = Math.min(a.score, 0.5);
         const mine = atkAll.filter(a => a.kind === rk && fit(a.value)).sort((a, b) => b.score - a.score)[0];
@@ -698,7 +703,8 @@
       try { const e = clean((await B.recognize(c)).data.text); if (e.length >= 2) t = e; }
       finally { await B.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789.,%~' }); }
     }
-    return t.length >= 2 && t.length <= 16 ? t : '';
+    // 한 글자 닉네임(예: '염')도 있음: 한글 한 글자는 그대로 받음
+    return (t.length >= 2 || /^[\uAC00-\uD7A3]$/.test(t)) && t.length <= 16 ? t : '';
   }
   async function readTitle(src, por, onProgress) {
     const [A] = await getWorkers(onProgress);
