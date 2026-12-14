@@ -483,8 +483,11 @@ const CLASS_TIER = {"나이트 엠퍼러":2.0,"룬 마스터":1.0,"임모탈":1.
   const persist = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) { /* 저장 못 해도 계산은 됨 */ } };
   const prof = () => {
     const k = (APP.key && APP.key()) || '기본';
-    if (!store[k]) store[k] = { eq: 'w', s: {}, target: 90, sub: '', excess: 0 };
-    return store[k];
+    // 기본값은 시트 <Main> 옵션변환과 같게: 크극→보뎀 치환 '3:6 (아트마석 기준)', 양극화 초과량 '물마공%로 치환', 목표 점수 99
+    if (!store[k]) store[k] = { eq: 'w', s: {}, target: 99, sub: 'atma', excess: 1, dv: 2 };
+    const p = store[k];
+    if (p.dv !== 2) { if (!p.sub) p.sub = 'atma'; if (!Number(p.excess)) p.excess = 1; if (p.target === 90 || p.target == null) p.target = 99; p.dv = 2; }  // 예전 기본값(안 함·버림·90점)으로 저장된 것은 한 번 시트 기본값으로 맞춤
+    return p;
   };
   const EQ = (k) => EQS.find((e) => e.k === k) || EQS[0];
   const slot = (k) => { const p = prof(); if (!p.s[k]) p.s[k] = { cur: [], nxt: [], enh: null }; return p.s[k]; };
@@ -529,7 +532,7 @@ const CLASS_TIER = {"나이트 엠퍼러":2.0,"룬 마스터":1.0,"임모탈":1.
   const $ = (id) => document.getElementById(id);
   let fileFor = 'auto';
   $('ocFile').addEventListener('change', async (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f && root.SilOCR) take(await root.SilOCR.imageFromBlob(f), fileFor); });
-  $('ocSub').value = prof().sub || ''; $('ocEx').value = String(prof().excess || 0);
+  $('ocSub').value = prof().sub ?? 'atma'; $('ocEx').value = String(prof().excess ?? 1);
   $('ocSub').onchange = () => { prof().sub = $('ocSub').value; persist(); schedule(); };
   $('ocEx').onchange = () => { prof().excess = Number($('ocEx').value) || 0; persist(); schedule(); };
   view.addEventListener('dragover', (ev) => { ev.preventDefault(); view.classList.add('drop-on'); });
@@ -613,6 +616,7 @@ const CLASS_TIER = {"나이트 엠퍼러":2.0,"룬 마스터":1.0,"임모탈":1.
   function schedule() { clearTimeout(timer); if (!visible()) { dirty = true; return; } dirty = false; timer = setTimeout(compute, 250); }
   const fmtKor = (n) => {
     if (!Number.isFinite(n)) return '';
+    if (n >= 1e16) return `${+(n / 1e16).toFixed(n >= 1e17 ? 0 : 1)}경`; // 시트 AZ21: 1경 이상은 경
     if (n >= 1e12) return `${+(n / 1e12).toFixed(n >= 1e13 ? 0 : 1)}조`;
     if (n >= 1e8) return `${+(n / 1e8).toFixed(n >= 1e10 ? 0 : 1)}억`;
     if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString('ko-KR')}만`;
@@ -707,7 +711,7 @@ const CLASS_TIER = {"나이트 엠퍼러":2.0,"룬 마스터":1.0,"임모탈":1.
     } else if (L.nxt) sn.append(h('p', { class: 'oc-hint', text: '지금 옵션을 먼저 넣어 주세요' }));
     // 목표까지
     const tIn = h('input', { type: 'text', inputmode: 'decimal', class: 'num oc-target', value: String(prof().target), 'aria-label': '목표 점수' });
-    tIn.onchange = () => { let v = Number(tIn.value); if (!Number.isFinite(v)) v = 90; v = Math.max(0, Math.min(100, Math.round(v * 10) / 10)); prof().target = v; persist(); paintResult(); };
+    tIn.onchange = () => { let v = Number(tIn.value); if (!Number.isFinite(v)) v = 99; v = Math.max(0, Math.min(100, Math.round(v * 10) / 10)); prof().target = v; persist(); paintResult(); };
     const T = prof().target, pT = an.atLeast[Math.min(10000, Math.ceil(T * 100 - 1e-7))], pTop = an.atLeastTop[Math.min(10000, Math.ceil(T * 100 - 1e-7))];
     // 확률 한 덩어리: 위 줄은 무엇·확률, 아래 줄은 평균 횟수·비용
     const block = (label, p) => h('div', { class: 'oc-pb' },

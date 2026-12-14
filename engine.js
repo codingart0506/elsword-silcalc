@@ -251,6 +251,7 @@
         const d = this.raw(sheet, addr);
         if (!d || !('f' in d || 'spill' in d)) { const p = parseA1(addr); if (p) { (this.dynPos[sheet] = this.dynPos[sheet] || []).push({ r: p.r, c: p.c, arr: false }); this.staticMemo.clear(); this._static = null; } }
       }
+      if (value === '') value = null; // 입력 칸을 비운 것 = 시트의 빈 칸(수식이 낸 ""와 구별: ISBLANK·COUNTIF "<>")
       if (key in this.inputs && this.inputs[key] === value) return;
       this.inputs[key] = value; this.dirty(key);
     }
@@ -338,7 +339,8 @@
         const anchor = 'spill' in d ? d.spill : ('f' in d && d.arr ? a : null);
         if (!anchor) return undefined;
         const k = sheet + '!' + anchor; if (this.stack.has(k) || this.stack.has(k + '#a')) return undefined;
-        const res = this.evalCell(sheet, anchor, true);
+        // 이 배열 수식이 지금 계산 중인 칸을 다시 읽으면(시트에선 실제로 닿지 않는 넘침) 닿지 않은 것으로 봄
+        let res; try { res = this.evalCell(sheet, anchor, true); } catch (e) { if (e && /^순환 참조/.test(e.message)) return undefined; throw e; }
         if (!isM(res)) return undefined;
         const anc = parseA1(anchor), dr = me.r - anc.r, dc = me.c - anc.c;
         return dr >= 0 && dc >= 0 && dr < res.h && dc < res.w ? res.rows[dr][dc] : undefined;
@@ -505,7 +507,8 @@
     return (v) => {
       if (op === '=' || op === '<>') {
         let eq;
-        if (rhsS === '') eq = (v === null || v === '');
+        // 시트: "="/""는 빈 칸과 ""를 함께 셈, "<>"는 빈 칸만 빼고 셈(수식이 낸 ""도 값 있는 칸)
+        if (rhsS === '') { if (op === '<>') return v !== null && v !== undefined; eq = (v === null || v === ''); }
         else if (rhsN !== null) eq = typeof v === 'number' ? v === rhsN : false;
         else if (rhsB !== null) eq = typeof v === 'boolean' && v === rhsB;
         else if (wild) eq = typeof v === 'string' && wild.test(v);
@@ -737,6 +740,13 @@
       const re = regexOf(wb.scalar(args[1], ctx)); if (isErr(re)) return re;
       return lift1(wb.val(args[0], ctx), v => isErr(v) ? v : re.test(toStr(v)));
     },
+    REGEXREPLACE(args, ctx, wb) {
+      const re = regexOf(wb.scalar(args[1], ctx)); if (isErr(re)) return re;
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+      const rep = wb.scalar(args[2], ctx); if (isErr(rep)) return rep;
+      const r = toStr(rep).replace(/\\(\d)/g, '$$$1'); // 시트는 $1, RE2식 \1도 받음
+      return lift1(wb.val(args[0], ctx), v => isErr(v) ? v : toStr(v).replace(g, r));
+    },
     REGEXEXTRACT(args, ctx, wb) {
       const re = regexOf(wb.scalar(args[1], ctx)); if (isErr(re)) return re;
       const one = (v) => { if (isErr(v)) return v; const m = re.exec(toStr(v)); if (!m) return ERR.NA; return m.length > 1 ? (m.length > 2 ? new Matrix([m.slice(1).map(x => x === undefined ? '' : x)]) : (m[1] === undefined ? '' : m[1])) : m[0]; };
@@ -845,6 +855,33 @@
       const m = asMatrix(wb.val(args[0], ctx));
       const rows = []; for (let c = 0; c < m.w; c++) { const row = []; for (let r = 0; r < m.h; r++) row.push(m.rows[r][c]); rows.push(row); }
       return new Matrix(rows);
+    },
+    // SORT(범위, [정렬 열(번호 또는 같은 행 수의 배열), 오름차순, ...]): 빈 칸은 순서와 상관없이 맨 뒤, 같으면 원래 순서
+    SORT(args, ctx, wb) {
+      const v = wb.val(args[0], ctx); if (isErr(v)) return v;
+      const m = asMatrix(v), keys = [];
+      for (let i = 1; i < args.length; i += 2) {
+        if (args[i].t === 'missing') continue;
+        const sc = wb.val(args[i], ctx); if (isErr(sc)) return sc;
+        const ascV = i + 1 < args.length && args[i + 1].t !== 'missing' ? wb.scalar(args[i + 1], ctx) : true;
+        if (isErr(ascV)) return ascV;
+        const asc = toBool(ascV) !== false;
+        if (isM(sc) && sc.h === m.h && sc.w === 1 && m.h > 1) keys.push({ arr: sc.rows.map(r => r[0]), asc });
+        else { const c = toNum(isM(sc) ? sc.rows[0][0] : sc); if (!(c >= 1 && c <= m.w)) return ERR.VALUE; keys.push({ col: Math.floor(c) - 1, asc }); }
+      }
+      if (!keys.length) keys.push({ col: 0, asc: true });
+      const blank = (x) => x === null || x === undefined || x === '';
+      const idx = m.rows.map((_, i) => i);
+      idx.sort((a, b) => {
+        for (const k of keys) {
+          const x = k.arr ? k.arr[a] : m.rows[a][k.col], y = k.arr ? k.arr[b] : m.rows[b][k.col];
+          const xb = blank(x), yb = blank(y);
+          if (xb || yb) { if (xb && yb) continue; return xb ? 1 : -1; }
+          const c = cmp(x, y); if (c) return k.asc ? c : -c;
+        }
+        return a - b;
+      });
+      return new Matrix(idx.map(i => m.rows[i].slice()));
     },
     UNIQUE(args, ctx, wb) {
       let m = asMatrix(wb.val(args[0], ctx));

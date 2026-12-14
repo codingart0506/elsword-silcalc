@@ -252,6 +252,23 @@
         const a = el('span', {}, chk('AC' + r, ''), show('AA' + r)), d = el('span', {}, chk('AF' + r, ''), show('AD' + r));
         sets.append(el('div', { class: 'sim-set-r' }, a, el('span', { class: 'sim-arrow', 'aria-hidden': 'true', text: '→' }), d));
       }
+      // 시트 AB32:AE57 세트효과 종류 · 장착중 · 교체후 (무기도 세트 부위로 셈)
+      const cnt = el('table', { class: 'sim-st sim-setcnt', 'data-show': 'AB33' });
+      cnt._fill = () => {
+        cnt.textContent = '';
+        const rows = [];
+        for (let r = 33; r <= 57; r++) { const n = txt('AB' + r); if (n) rows.push([n, txt('AD' + r), txt('AE' + r)]); }
+        cnt.hidden = !rows.length;
+        if (!rows.length) return;
+        const tb = el('tbody');
+        for (const [n, a, d] of rows) {
+          const x = Number(a), y = Number(d), dir = Number.isFinite(x) && Number.isFinite(y) && x !== y ? (y > x ? 'up' : 'down') : '';
+          tb.append(el('tr', dir ? { class: 'chg' } : null, el('th', { scope: 'row', text: n }), el('td', { text: a || '0' }), el('td', dir ? { class: dir, text: d || '0' } : { text: d || '0' })));
+        }
+        cnt.append(el('thead', null, el('tr', null, el('th', { scope: 'col', text: txt('AB32') || '세트효과 종류' }), el('th', { scope: 'col', text: txt('AD32') || '장착중' }), el('th', { scope: 'col', text: txt('AE32') || '교체후' }))), tb);
+      };
+      cnt._fill();
+      sets.append(cnt);
       b.append(sets);
       b.append(el('h4', { class: 'sim-h4', text: '일반 액세서리' }));
       b.append(el('p', { class: 'av-hint', text: '얼굴(상)·얼굴(하)·귀걸이·반지1의 지금 낀 것은 계산기 탭 값을 그대로 써요' }));
