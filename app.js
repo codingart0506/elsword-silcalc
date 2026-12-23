@@ -1282,7 +1282,7 @@
       try { if (window.SilAvatar) { pt.textContent = '아바타 아이콘 보는 중'; await window.SilAvatar.fromShot(shot, gear); } } catch (e) { console.error(e); }
       try { if (gear && gear.cls && !shared) { pt.textContent = '캐릭터 이름 읽는 중'; res.name = await O.readName(shot, gear.cls); } } catch (e) { console.error(e); }
       // 일반 악세서리: 장비창에서 못 알아봤거나 애매한 칸은 남은 수치 창에서 한 번 더 물음(상세 스탯을 읽었을 때만)
-      pendingExtras = { gotRange: !!(res.found && res.found.C12), gear: Object.keys(res.found || {}).length ? gearAsk(gear) : [] };
+      pendingExtras = { gotRange: !!(res.found && res.found.C12), gear: Object.keys(res.found || {}).length ? gearAsk(gear) : [], cls: clsAsk(gear) };
       showOcrResult(res, gear);
       prog.hidden = true;
       // 읽은 값은 바로 적용(못 읽었으면 결과 안내만 남김)
@@ -1436,14 +1436,15 @@
     box.hidden = !box.childElementCount;
     return box;
   }
-  function askExtras({ weapon = true, range = false, during = false, gear = [] } = {}) {
+  function askExtras({ weapon = true, range = false, during = false, gear = [], cls = null } = {}) {
     const open = $('#extraDlg');
     if (open && !during) {
       // 읽는 동안 띄운 창이 아직 열려 있으면 닫지 않고, 빠진 칸만 붙임. 사진으로 바뀐 값(직업에 따른 세트 효과 등)은 안 건드린 칸에 반영
       for (const sl of open.querySelectorAll('select[data-cell]:not([data-touched])')) { const c = sl.getAttribute('data-cell'); if (inputs[c] != null) sl.value = String(inputs[c]); }
       for (const ip of open.querySelectorAll('input[data-pct]:not([data-touched])')) { const v = Number(g(ip.getAttribute('data-pct'))); if (Number.isFinite(v)) ip.value = String(+(v * 100).toFixed(2)); }
       if (range && !open.querySelector('[data-cell=C12]')) open.querySelector('.dlg-actions').before(rangeRow()[0]);
-      if (gear.length && !open.querySelector('.gear-ask')) open.querySelector('.dlg-actions').before(gearRows(gear));
+      if (cls && !open.querySelector('.cls-ask')) open.querySelector('#exNote').after(clsRow(cls));
+      if (gear.length && !open.querySelector('.gear-ask:not(.cls-ask)')) open.querySelector('.dlg-actions').before(gearRows(gear));
       // 사진으로 방어구 종류가 바뀌면 카트리지 줄(네블론 부위만)도 바뀌므로 다시 만듦(손댄 칸이 있으면 그대로)
       const cr = open.querySelector('.cart-rows');
       if (cr && !cr.querySelector('[data-touched]')) cr.replaceWith(cartRows());
@@ -1451,10 +1452,18 @@
       return;
     }
     if (open) open.remove();
-    if (!weapon && !range && !gear.length) return;
+    if (!weapon && !range && !gear.length && !cls) return;
     const iC13 = weapon ? numIn('C13', '예: 60000') : null;
     const r12 = range ? rangeRow() : null;
     const save = () => {
+      // 전직: 초상화를 못 알아봐서 물은 것. 고른 전직을 넣고, 이 초상화를 이 브라우저가 다음부터 알아보게 배움
+      // (비슷한 후보를 그대로 둔 채 확인만 누른 경우는 전직만 넣고 배우지는 않음: 안 보고 누른 것일 수 있어서)
+      const cs = wrap.querySelector('select[data-cls]');
+      if (cs && cs.value) {
+        const a = cs._ask;
+        if (shot && window.SilGear && (a.why === 'unknown' || cs.hasAttribute('data-touched'))) window.SilGear.teachFrom(shot, a.c, cs.value, 'cls');
+        if (String(inputs.C6 ?? '') !== cs.value) setVal('C6', parseOpt('C6', cs.value));
+      }
       // 비율은 0도 올바른 값(예: 초월 100 : 강렬 0). 단 둘 다 0이면 무시. 넣으면 그 비율로 계산(직접 넣기 켬)
       const shareIn = [...wrap.querySelectorAll('input[data-cell=A_B6], input[data-cell=A_B7]')];
       const shareOk = shareIn.length === 2 && shareIn.every(i => { const t = i.value.replace(/[,\s]/g, ''); return t !== '' && Number(t) >= 0; }) && shareIn.some(i => Number(i.value.replace(/[,\s]/g, '')) > 0);
@@ -1491,8 +1500,9 @@
       refresh(); scheduleAutosave(); wrap.remove();
     };
     const card = el('div', { class: 'dialog-card extra-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'exTitle' },
-      el('h3', { id: 'exTitle', text: iC13 ? '남은 수치를 직접 기입해 주세요' : r12 ? '극대화 범위 최댓값을 기입해 주세요' : '못 알아본 악세서리를 골라 주세요' }),
+      el('h3', { id: 'exTitle', text: iC13 ? '남은 수치를 직접 기입해 주세요' : r12 ? '극대화 범위 최댓값을 기입해 주세요' : cls && !gear.length ? '전직을 골라 주세요' : cls ? '못 알아본 칸을 골라 주세요' : '못 알아본 악세서리를 골라 주세요' }),
       el('p', { id: 'exNote', text: iC13 ? `사진에 안 나오는 값이에요.${during ? ' 그동안 사진을 읽고 있어요.' : ''}` : '이번 사진에서 못 찾은 값이에요.' }),
+      cls ? clsRow(cls) : null,
       iC13 ? el('label', { class: 'ex-row' }, el('span', {}, '무기 공격력', el('small', { text: '무기에 마우스를 올리면 나오는 무기 자체 수치' })), iC13) : null,
       iC13 ? cartRows() : null,
       iC13 ? titleRow('G24', '상시 칭호') : null,
@@ -1507,11 +1517,11 @@
         el('button', { class: 'btn', onclick: () => wrap.remove(), text: '나중에' }),
         el('button', { class: 'btn primary', text: '확인', onclick: save })));
     const wrap = el('div', { class: 'dialog', id: 'extraDlg' }, card);
-    wrap.addEventListener('change', (e) => { if (e.target.matches('select[data-cell]')) e.target.setAttribute('data-touched', '1'); });
+    wrap.addEventListener('change', (e) => { if (e.target.matches('select[data-cell], select[data-cls]')) e.target.setAttribute('data-touched', '1'); });
     wrap.addEventListener('input', (e) => { if (e.target.matches('input[data-pct]')) e.target.setAttribute('data-touched', '1'); });
     wrap.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); save(); } });
     document.body.append(wrap);
-    setTimeout(() => { const f = iC13 || (r12 && r12[1]) || wrap.querySelector('select[data-gear]'); if (f) f.focus(); }, 50);
+    setTimeout(() => { const f = (cls && cls.why === 'unknown' && wrap.querySelector('select[data-cls]')) || iC13 || (r12 && r12[1]) || wrap.querySelector('select[data-cls]') || wrap.querySelector('select[data-gear]'); if (f) f.focus(); }, 50);
   }
 
   // ---------- 일반 악세서리(아이콘) ----------
@@ -1537,6 +1547,25 @@
       else if (unk.length) out.push({ k, why: 'unknown', thumbs: unk.map(c => c.thumb) });
     }
     return out;
+  }
+  // 전직: 장비창 초상화는 찾았는데 못 알아봤거나(처음 보는 초상화) 비슷한 후보로만 고른 경우 물어봄
+  // 지금까지는 이럴 때 아무 안내 없이 전직이 그대로여서, 새 전직(엑시투스 등)은 사진을 읽어도 전직이 안 바뀐 것처럼 보였음
+  function clsAsk(gear) {
+    const c = gear && gear.cls; if (!c) return null;                 // 초상화를 못 찾은 사진(스탯 창만 찍은 사진 등)은 안 물음
+    if (c.match && !c.match.guess) return null;                      // 확실히 알아봄(자동으로 바뀜)
+    if (c.match && String(g('C6') ?? '') === c.match.name) return null; // 비슷한 후보가 지금 전직과 같음
+    return { c, why: c.match ? 'guess' : 'unknown', guess: c.match ? c.match.name : '' };
+  }
+  function clsRow(a) {
+    const s = el('select', { 'data-cls': '1', 'aria-label': '전직' });
+    if (!a.guess) s.append(el('option', { value: '', text: '전직을 골라 주세요' }));
+    for (const o of optionsOf('C6') || []) s.append(el('option', { value: String(o), text: String(o) }));
+    s.value = a.guess || '';
+    s._ask = a;
+    return el('div', { class: 'gear-ask cls-ask' }, el('p', { class: 'ex-sub', text: '전직' }),
+      el('p', { class: 'gear-ask-note', text: a.why === 'guess' ? '장비창 초상화가 이 전직과 비슷해요. 맞는지 봐 주세요.' : '장비창 초상화를 처음 봐서 전직을 못 알아봤어요. 한 번 골라 주면 이 브라우저가 다음부터 알아봐요.' }),
+      el('div', { class: 'ex-row gear-ask-row' }, el('span', {}, '전직', el('small', { text: a.why === 'guess' ? '비슷한 걸로 골라 뒀어요' : '못 알아봤어요' })),
+        a.c.thumb ? el('span', { class: 'gear-ask-ico' }, el('img', { class: 'gear-ico cls', src: a.c.thumb, alt: '', width: '36', height: '36' })) : null, s));
   }
   function gearRows(asks) {
     const nogrid = asks.some(a => a.why === 'nogrid');
@@ -1661,7 +1690,7 @@
     // 적용 뒤: 무기 공격력을 아직 안 넣었거나 극대화 범위를 못 읽었으면 그것만 다시 물음
     if (pendingExtras) {
       const p = pendingExtras; pendingExtras = null;
-      askExtras({ weapon: !(Number(g('C13')) > 0), range: !p.gotRange && !(Number(g('C12')) > 0), gear: p.gear || [] });
+      askExtras({ weapon: !(Number(g('C13')) > 0), range: !p.gotRange && !(Number(g('C12')) > 0), gear: p.gear || [], cls: p.cls || null });
     }
   }
 
